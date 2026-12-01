@@ -1,0 +1,45 @@
+# 陣營共識本（2026 縣市長、縣市議員）
+# 規則見 docs/METHODOLOGY.md。只登錄「陣營」與中選會推薦政黨不同的候選人。每次變更走 PR。
+#
+# 欄位：
+#   id:        中選會候選人識別（縣市代碼-選舉類別-選區-號次，待中選會資料確定格式後定案）
+#   name:      姓名
+#   office:    mayor | council
+#   cec_party: 中選會登記的推薦政黨（僅供對照，以中選會資料為準）
+#   camp:      陣營（單一政黨名稱）
+#   status:    共識 | 爭議 | 未審
+#   reason:    一兩句判斷理由
+#   evidence:  [{url, date, note}]  可公開點開的資料
+#   dissent:   [{by, date, note}]   異議紀錄，不刪除
+#   prs:       [PR 編號]
+#
+entries:
+  # 第一筆，同時作為格式示範。
+  - id: "10018-mayor"            # 正式識別格式待中選會資料確定後定案
+    name: 高虹安
+    office: mayor
+    county: 新竹市
+    cec_party: 無黨籍
+    camp: 台灣民眾黨
+    status: 共識
+    reason: >-
+      2022 年由台灣民眾黨推薦當選新竹市長，之後成為無黨籍，2026 年以無黨籍登記參選連任。
+      陣營歸為台灣民眾黨。
+    evidence:
+      - url: https://cna.com.tw/news/aipl/202609045002.aspx
+        date: 2026-09-04
+        note: 中央社 22 縣市長登記名單，新竹市列「無黨籍高虹安，現任新竹市長」。
+      - url: https://cna.com.tw/news/aipl/202609260085.aspx
+        date: 2026-09-26
+        note: 中央社：民眾黨 2022 年地方大選由高虹安當選新竹市長。
+      - url: https://www.mirrormedia.mg/story/20251227edi005
+        date: 2025-12-27
+        note: 鏡週刊引陳學聖：高虹安雖曾是民眾黨，但現是無黨籍。
+      - url: https://www.nownews.com/news/6770852
+        date: null
+        note: 高虹安受訪談是否恢復民眾黨籍：與黨主席黃國昌談過、尊重黨意後再討論（反向資訊：尚未恢復黨籍）。
+      - url: https://udn.com/news/story/124652/9639290
+        date: null
+        note: 國民黨新竹市黨部：黨中央已定調支持現任市長高虹安（脈絡資訊，不影響陣營判斷）。
+    dissent: []
+    prs: []

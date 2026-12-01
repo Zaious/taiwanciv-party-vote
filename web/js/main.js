@@ -3,6 +3,7 @@ import { prepareWorld, applyLens, stateIndex } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
+import { renderElectionStrip, openElectionReport } from "./ui/election.js";
 import { showCellTooltip, showCityTooltip, showHtmlTooltip, hideTooltip } from "./ui/tooltip.js";
 import { initLensDock, formatLensValue, lensValueAt } from "./ui/lenses.js";
 import { openCityPanel, closeCityPanel } from "./ui/cityPanel.js";
@@ -35,10 +36,12 @@ async function loadJSON(name, optional = false) {
 
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
-const EAGER_DATA = ["infrastructure", "wonders", "trade"];
+// taiwanciv-party: wonders and trade routes were socio-economic layers and are not built.
+const EAGER_DATA = ["infrastructure"];
 // Files this build leaves out on purpose (docs/PORTING.md: no military layer for Taiwan). loadData() answers null
 // for them without a request, so nothing logs a 404 and every consumer takes its "no data" path.
-const OMITTED_DATA = new Set(["military"]);
+// taiwanciv-party: socio-economic files are not built; anything asking for them gets null without a request.
+const OMITTED_DATA = new Set(["military", "wonders", "trade", "resources", "citizens", "districts", "disasters", "counties"]);
 const DATA_NAME = /^[a-z0-9_-]+$/;
 
 // render/snapshot.js draws a whole view into any canvas; optional, with a local fallback.
@@ -53,12 +56,13 @@ const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
 async function main() {
-  const [world, cities, nation, lenses, sources, resources, statesData] = await Promise.all([
+  const [world, cities, nation, lenses, sources, resources, statesData, election] = await Promise.all([
     loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
-    loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
+    loadJSON("lenses", true), loadJSON("sources", true), Promise.resolve(null), loadJSON("states", true),
+    loadJSON("election", true),
   ]);
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
-  const w = prepareWorld(world, cities, { resources });
+  const w = prepareWorld(world, cities, { resources, election });
   const state = {
     cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
@@ -543,7 +547,7 @@ async function main() {
   }
 
   const panelCtx = () => ({
-    w, nation, states, cities,
+    w, nation, states, cities, election,
     onClose: () => clearSelection(),
     onPedia: () => pedia.open("Yields"),
     onState: (idx) => selectState(idx, { fly: true }),
@@ -1295,6 +1299,7 @@ async function main() {
 
   // --- go --------------------------------------------------------------------------------------------------------
   renderTopbar(nation);
+  renderElectionStrip(election, () => openElectionReport(election, w, { onCounty: (i) => selectState(i, { fly: true }) }));
   resize();
   setLens(null);
   dock.render(null, null);

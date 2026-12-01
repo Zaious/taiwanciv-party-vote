@@ -1,0 +1,69 @@
+# 規劃（2026-12-01 更新）
+
+決策的來龍去脈見 [DECISIONS.md](DECISIONS.md)。
+
+## 現況
+
+- 已從 i-am-alvin/taiwanciv fork（git branch `taiwanciv-party`，remote `upstream`）。
+- **前端已拔掉社經**：
+  - 不載入顧問團、城市檢視（市民、城區）。
+  - 不請求奇觀、貿易、資源、市民、城區、災害、鄉鎮統計檔。
+  - 上方列只剩人口，失業率在沒有資料時隱藏。
+- **資料已瘦身**：`web/data` 只剩 world、cities、states、nation、infrastructure、sources。
+  - cities、states、nation 是用 `scripts/strip_socioeconomic.py` 從上游的成品裁出來的，因為上游 repo 不含原始資料，這個工作階段又連不到各發布機關，沒辦法重建。
+- **管線已刪除社經的 source 與 builder**；`cities`、`states` 兩個 builder 仍依賴 `dgbas_labor`、`ics_census`、`mof_county_income`（見待辦 2）。
+- **選舉介面已接上**，等真資料：
+  - `web/js/ui/election.js`：上方列縣市長席次條、選情總覽、縣市面板與城市面板的候選人與議會區塊。
+  - `web/js/world.js`：有 `election.json` 時，縣市疆界色＝當選縣市長的政黨。
+  - CSS 在 `web/css/style.css` 末段。
+  - 已用假資料在本機測過畫面，假資料未進 repo。
+- 方法論 `docs/METHODOLOGY.md`、共識本 `consensus/camps_2026.yaml`（第一筆：高虹安）。
+
+## 待辦（依序）
+
+1. **中選會資料 `pipeline/sources/cec_2026.py`**
+   - 來源：媒體下載 `https://vote.cec.gov.tw/home/assets/all.zip`（投開票所層級）。先拆開看欄位結構。
+   - 備用：unowhat/twciv 的 `pipeline/sources/_cec_html.py`（MIT，需署名）。中選會網頁的區域碼＝縣市 5 碼＋選區 2＋鄉鎮 3＋村里 3＋投開票所 4。
+   - 要拿到：縣市長、縣市議員（含原住民議員選區）每個投開票所、每位候選人的得票，推薦政黨，當選註記，選舉人數，投票數，有效票數。
+   - 以中選會公告的正式結果為準，並記下資料取得時間。
+2. **瘦身 `cities`、`states` builder**：只保留身分、位置、人口、`footprint`，拿掉對 `dgbas_labor`、`ics_census`、`mof_county_income` 的依賴並刪掉這三個 source；重建後刪掉 `scripts/strip_socioeconomic.py`。`osm_tw_power`（電廠）也是社經，跟著刪。`tests_us/` 和社經相關測試一併清理。
+3. **`pipeline/build/election.py`**，產出：
+   - `election.json`：縣市層級。前端已照下方格式寫好。
+   - `election_lenses.json` 或併入 `lenses.json`：鄉鎮層級的六角格濾鏡，例如勝選政黨、差距、投票率。
+   - `election_villages.json`：村里層級，放大後才載入。
+   - `stations.json`：投開票所點位，前提是能取得地址或座標。
+4. **陣營**：讀 `consensus/camps_2026.yaml`；前端加「嚴格版／陣營版」切換，以及使用者自組聯盟（只存在網址參數，不寫回資料）。
+5. **村里圖層**：taiwan-atlas `villages-10t.json`，先核對 2026 年的村里名與代碼。放大到一定程度後，從六角格換成村里多邊形。
+6. **分裂投票視覺**（見下節）。
+7. **百科與說明**：改寫 `web/js/ui/pedia.js`、`help.js`、`share.js` 中提到社經資料的段落；寫入方法論摘要與資料來源。
+8. **共識本流程**：合併門檻（待維護者定）、PR 與 issue 範本、CI 檢查 YAML 格式。
+9. **留存**：下載 karpathy.ai 官方原始碼 zip 並比對（見 `docs/references/README.md`）。
+
+## `election.json` 格式（前端已依此實作）
+
+```jsonc
+{
+  "version": 1, "vintage": "115 年地方公職人員選舉（2026-11-28）", "sources": ["cec_2026"], "files": ["all.zip"],
+  "parties": [{"id": "kmt", "name": "中國國民黨", "short": "國民黨", "color": "#…"}],
+  "mayors": {"63000": {"candidates": [{"name": "…", "party": "kmt", "votes": 0, "share": 0.0, "elected": true}],
+                       "electorate": 0, "ballots": 0, "valid": 0, "turnout": 0.0}},
+  "councils": {"63000": {"seats": 61, "by_party": {"kmt": {"seats": 0, "votes": 0, "share": 0.0}}}},
+  "summary": {"mayors": {"kmt": 0}, "council_seats": {"kmt": 0}, "population_governed": {"kmt": 0}}
+}
+```
+
+- `share` 是 0 到 1 的比例，分母為有效票。
+- 縣市代碼與 `world.json` 的 `states[].fips` 相同。
+- 政黨顏色要避開海洋藍，畫出來再調。
+
+## 視覺
+
+- **全國**：疆界色帶＝縣市長政黨；旗標加政黨色章（參考 unowhat 的 `paintMark`）。
+- **鄉鎮**：六角格濾鏡，顯示勝選政黨，顏色深淺代表差距。
+- **村里**：多邊形，可切換三種配色：縣市長、議員、分裂投票。
+- **分裂投票的畫法**：
+  - 左右對照：參考 NBC 的「勝選者／變化」雙圖。
+  - 差值：同一政黨（或陣營、聯盟）的縣市長得票率減議員得票率。
+  - 2×2 雙變量配色：縣市長得票 × 議員得票。
+- **面積誤導**：人少的大面積區塊會顯得勝負懸殊，紐時的選區地圖就被這樣批評過。差距深淺只在放大後使用，或以票數決定圖示大小。
+- **限制**：開票所彙總只能做區位推論，不是個人層級的分票。美國 Yale 的分票視覺化用的是選票紀錄，臺灣沒有這種資料。這點要在百科明講。

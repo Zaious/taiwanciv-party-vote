@@ -58,6 +58,19 @@ export function prepareWorld(world, cities, extras = {}) {
     for (let m = 0; m < STATE_PALETTE.length && used.has(STATE_PALETTE[k]); m++) k = (k + 1) % STATE_PALETTE.length;
     stateColor[s] = STATE_PALETTE[k];
   }
+  // taiwanciv-party: a county takes the colour of its mayor-elect's party (data/election.json, ui/election.js).
+  // Without election data the greedy palette above stays.
+  const stateParty = new Array(nStates).fill(null);
+  const el = extras.election;
+  if (el && el.mayors) {
+    const pc = new Map((el.parties || []).map((p) => [p.id, p]));
+    for (let s = 0; s < nStates; s++) {
+      const rec = el.mayors[world.states[s]?.fips];
+      const win = rec?.candidates?.find((c) => c.elected);
+      const p = win && pc.get(win.party);
+      if (p) { stateColor[s] = parseHex(p.color); stateParty[s] = p.id; }
+    }
+  }
 
   // Border segments, grouped for batched drawing. coastLines also carry the water-side normal for foam.
   const bands = new Map(); // stateIdx -> [x0,y0,x1,y1, ix0,iy0,ix1,iy1, ...]
@@ -99,7 +112,7 @@ export function prepareWorld(world, cities, extras = {}) {
   for (const c of cities) if (c.cell != null && !cityByCell.has(c.cell)) cityByCell.set(c.cell, c);
 
   const prepared = {
-    raw: world, version: v2 ? 2 : 1, grid, water, relief, cover, pct, tables, shadeK, stateColor, bands,
+    raw: world, version: v2 ? 2 : 1, grid, water, relief, cover, pct, tables, shadeK, stateColor, stateParty, bands,
     stateLines, nationLines, coastLines, foreignCoast, cityByCell, coverRGB: null, stateLabels: null,
     resources: null, terrainColors: null, colors: null, rgb: null, dim: null,
   };

@@ -1,6 +1,7 @@
 import { css } from "../color.js";
 import { esc, popShort } from "../format.js";
 import { isCapital } from "../world.js";
+import { electionSections } from "./election.js";
 import { yieldGrid, amenities, industries, gdpRow, gdpLabel, popLine, growthSpan, showPanel } from "./infoPanel.js";
 
 /**
@@ -41,13 +42,13 @@ export function openStatePanel(idx, ctx) {
     sub: [st.name_en || geo.name_en, abbr, geo.fips ? `縣市代碼 ${geo.fips}` : ""].filter(Boolean).map(esc).join(" · "),
     headExtra: hasEcon ? popLine(st, growthSpan(st, n)) : "",
     sections: [
-      st.yields && { title: "產出 · 縣市排名", html: `<div class="yield-grid">${yieldGrid(nation, st.yields, st.ranks, count)}</div>` },
+      ...electionSections(ctx.election, geo.fips),
+      st.yields && Object.keys(st.yields).length > 0 && { title: "產出 · 縣市排名", html: `<div class="yield-grid">${yieldGrid(nation, st.yields, st.ranks, count)}</div>` },
       living && { title: "宜居度與住房", html: living },
       st.jobs && { title: "主要產業 · 就業分布", html: industries(st, nation, 8) },
       { title: cities.length > 1 ? "最大的城市" : "城市", html: cityRows },
-      !hasEcon && { title: "資料", html: `<p class="muted">這一版資料沒有縣市統計（缺少 states.json）。</p>` },
     ],
-    foot: `資料來源：${esc(nation.vintage || "")}${nation.gdp_vintage ? `；${esc(gdpLabel(nation))}：${esc(nation.gdp_vintage)}` : ""}。排名是地圖上 ${count} 個縣市之間的比較（第 1 名最大）。`,
+    foot: `人口：${esc(nation.vintage || "")}。選舉：中央選舉委員會（見資料年鑑）。`,
     onClose: ctx.onClose,
     onPedia: ctx.onPedia,
     wire(panel) {

@@ -1,6 +1,7 @@
 import { css } from "../color.js";
 import { esc } from "../format.js";
 import { isCapital } from "../world.js";
+import { electionSections } from "./election.js";
 import { yieldGrid, amenities, industries, gdpRow, gdpLabel, popLine, growthSpan, showPanel, hidePanel } from "./infoPanel.js";
 
 /**
@@ -41,12 +42,9 @@ export function openCityPanel(city, ctx) {
     sub: `${sub}${states ? `<div class="chips">${states}</div>` : ""}`,
     headExtra: popLine(city, growth),
     sections: [
-      { title: "產出", html: `<div class="yield-grid">${yieldGrid(nation, city.yields)}</div>` },
-      living && { title: "宜居度與住房", html: living },
-      { title: "產業 · 就業分布", html: industries(city, nation) },
+      ...electionSections(ctx.election, (city.states || [])[0]),
     ],
-    foot: `資料來源：${esc(nation.vintage || "")}${nation.gdp_vintage ? `；${esc(gdpLabel(nation))}：${esc(nation.gdp_vintage)}` : ""}。
-      綠色的 ×N 表示這個產業的就業占比是全國的 N 倍。`,
+    foot: `人口：${esc(nation.vintage || "")}。選舉：中央選舉委員會（見資料年鑑）。`,
     onClose: ctx.onClose,
     onPedia: ctx.onPedia,
     wire(panel) {

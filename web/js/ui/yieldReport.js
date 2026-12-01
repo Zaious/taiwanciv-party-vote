@@ -78,10 +78,11 @@ export function statDefs(nation) {
       description: "居住人口。", source: nation?.vintage || "", value: n.population ?? null,
     },
     ...yields,
-    {
+    // taiwanciv-party: no unemployment figure (socio-economic data removed); kept only when a build provides it.
+    ...(n.unemployment != null ? [{
       key: "unemployment", label: "失業率", name: "失業率", color: "#e8dcc0", iconId: "unemployment", emoji: "😐",
-      unit: "rate", description: "失業人口 ÷ 勞動力。", source: nation?.vintage || "", value: n.unemployment ?? null,
-    },
+      unit: "rate", description: "失業人口 ÷ 勞動力。", source: nation?.vintage || "", value: n.unemployment,
+    }] : []),
   ];
 }
 
