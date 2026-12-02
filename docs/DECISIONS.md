@@ -33,3 +33,7 @@
     - 理由：GitHub Pages 網址在改名後不會自動轉址，要在公開前定案。
     - 已同步修改：分享卡與 canonical 網址、share.js、預告片網址、說明與百科的原始碼連結（並註明 fork 自 i-am-alvin/taiwanciv）、pyproject 與 uv.lock 名稱、打包檔名、下載 User-Agent、瀏覽器儲存鍵名、程式註解、README、CLAUDE.md。
     - git 分支仍叫 `taiwanciv-party`（這個工作環境無法安全執行 git 改名），交由 Claude Code 改為 `main`。
+
+18. **官方原始碼比對完成**：下載 `https://karpathy.ai/usaciv/usaciv-source.zip`（sha256 `52b3b2c3…0306314`）存到 `docs/references/archive/`。去掉 `usaciv/` 資料夾前綴後，與 pablo 匯入版的 189 個檔案逐一相同。所以 pablo 版可視為官方原版，兩份都留存。細節見 `docs/references/README.md`。
+    - 本機網路確認連得到 vote.cec.gov.tw（all.zip 回 200，`Last-Modified: Sat, 28 Nov 2026 16:59:18 GMT`，10,201,964 bytes）與 karpathy.ai。
+19. **分支整合**：先把上一階段沒 commit 的改名修改 commit 成一筆（`e5661ea`）。本機原有的 `main` 停在上游 `431789f`，是 `taiwanciv-party` 的直接祖先，所以把 `main` 快轉到 `e5661ea`，再刪掉 `taiwanciv-party`。之後一律在 `main` 上工作。

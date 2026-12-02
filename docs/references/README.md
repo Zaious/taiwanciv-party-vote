@@ -18,7 +18,15 @@
 - `archive/usaciv-karpathy-original_via-pablo-e31238b.zip`（不進 git，見 .gitignore）
 - 來源：[pablo-mayrgundter/usaciv](https://github.com/pablo-mayrgundter/usaciv) 的第一個 commit `e31238bbf8ca8baabc0af4ba0f9fc9a35a79ce3a`（2026-11-25，訊息 "initial import from https://karpathy.ai/usaciv"），以 `git archive` 匯出。
 - sha256：`5c29a74f3a394c91c88ce3bb00cb358db596f84c2d179673b27c6bede645a56e`
-- 這是他人匯入的版本，**尚未與 karpathy.ai 官方 zip 比對**。授權 MIT。
+- 這是他人匯入的版本。授權 MIT。2026-12-02 已與官方 zip 比對，內容一致（見下節）。
+
+## Karpathy 官方原始碼 zip
+
+- `archive/usaciv-source.zip`（不進 git）
+- 來源：https://karpathy.ai/usaciv/usaciv-source.zip ，2026-12-02 16:39（臺灣時間）以 curl 下載。
+- 伺服器標頭：`Last-Modified: Thu, 26 Nov 2026 02:11:51 GMT`、`Content-Length: 8008568`、`ETag: "6a117bc8eb73d3b13abfaf38c65a33bcd23402ed84f4ce2908e4a24f4a7eb6ac"`
+- sha256：`52b3b2c3cf189b8ceff2376c48188db7ec88634d6a0f73ae254077ed50306314`
+- **比對結果**：官方 zip 檔案都放在 `usaciv/` 資料夾下；去掉這層後，與 pablo 匯入版同為 189 個檔案，檔名完全相同，每個檔案內容的 sha256 也都相同。兩個 zip 本身的雜湊不同，只是打包方式（資料夾前綴、時間戳記、壓縮參數）不同所致。結論：pablo 匯入版＝官方原版。
 
 ## 臺灣版的觸發貼文
 

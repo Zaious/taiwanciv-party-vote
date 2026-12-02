@@ -4,7 +4,8 @@
 
 ## 現況
 
-- 已從 i-am-alvin/taiwanciv fork（git branch 暫為 `taiwanciv-party`，待改 `main`；remote `upstream`）。
+- 已從 i-am-alvin/taiwanciv fork（git 分支 `main`；remote `upstream`）。
+- 留存：karpathy.ai 官方原始碼 zip 已下載，與 pablo 匯入版內容一致；Karpathy 貼文英文原文待補。
 - **前端已拔掉社經**：
   - 不載入顧問團、城市檢視（市民、城區）。
   - 不請求奇觀、貿易、資源、市民、城區、災害、鄉鎮統計檔。
