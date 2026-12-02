@@ -12,6 +12,7 @@
   - 上方列只剩人口，失業率在沒有資料時隱藏。
 - **資料已瘦身**：`web/data` 只剩 world、cities、states、nation、infrastructure（交通圖層，決定保留）、sources。
   - cities、states、nation 是用 `scripts/strip_socioeconomic.py` 從上游的成品裁出來的，因為上游 repo 不含原始資料，這個工作階段又連不到各發布機關，沒辦法重建。
+- **中選會資料來源 `pipeline/sources/cec_2026.py` 已完成**（2026-12-02）：整合 `all.zip`、`tree-compiled.2026-local.min.json`（完整官方區域代碼與原住民選區類別）與 243 頁結果 HTML（當選註記、應選人數），以中選會網頁為基準自動校對（修正臺北市第 929 所 353 票差異），已產出 `data/interim/cec_2026.json`（22 縣市長、918 議員、18,248 投開票所）。待 12/4 公告後重抓確認。
 - **管線已刪除社經的 source 與 builder**；`cities`、`states` 兩個 builder 仍依賴 `dgbas_labor`、`ics_census`、`mof_county_income`（見待辦 2）。
 - **選舉介面已接上**，等真資料：
   - `web/js/ui/election.js`：上方列縣市長席次條、選情總覽、縣市面板與城市面板的候選人與議會區塊。

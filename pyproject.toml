@@ -3,7 +3,9 @@ name = "taiwanciv-party-vote"
 version = "0.1.0"
 description = "A Civilization-style visualizer of the real Taiwan (port of Karpathy's usaciv)"
 requires-python = ">=3.11"
-dependencies = []  # standard library only, on purpose
+dependencies = [
+    "xlrd>=2.0.1",  # 讀取中選會 all.zip 內的舊版 .xls 報表
+]
 
 [tool.uv]
 package = false
