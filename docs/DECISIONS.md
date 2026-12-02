@@ -37,3 +37,4 @@
 18. **官方原始碼比對完成**：下載 `https://karpathy.ai/usaciv/usaciv-source.zip`（sha256 `52b3b2c3…0306314`）存到 `docs/references/archive/`。去掉 `usaciv/` 資料夾前綴後，與 pablo 匯入版的 189 個檔案逐一相同。所以 pablo 版可視為官方原版，兩份都留存。細節見 `docs/references/README.md`。
     - 本機網路確認連得到 vote.cec.gov.tw（all.zip 回 200，`Last-Modified: Sat, 28 Nov 2026 16:59:18 GMT`，10,201,964 bytes）與 karpathy.ai。
 19. **分支整合**：先把上一階段沒 commit 的改名修改 commit 成一筆（`e5661ea`）。本機原有的 `main` 停在上游 `431789f`，是 `taiwanciv-party` 的直接祖先，所以把 `main` 快轉到 `e5661ea`，再刪掉 `taiwanciv-party`。之後一律在 `main` 上工作。
+20. **Karpathy 貼文英文原文已存**：`docs/references/karpathy-post.txt`。用 瀏覽器以未登入訪客身分開啟，等同 CLAUDE.md 允許的「用瀏覽器打開」，不是程式抓取。頁面直接顯示英文原文，從正文元素取文字原樣存檔，原文的錯字照錄；另存兩張原文截圖。第 0 項（留存補完）完成。

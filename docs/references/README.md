@@ -8,10 +8,8 @@
 - 發文時間：2026/11/26 上午 10:31（截圖上的顯示時間，臺灣時區）
 - 截圖：`karpathy-usaciv-post-1.png`、`karpathy-usaciv-post-2.png`（維護者於 2026-12-01 13:03 截圖；X 介面顯示為 Grok 翻譯的中文，非原文；當時 326 萬次查看）
 - 貼文提到的作品：https://karpathy.ai/usaciv/，原始碼連結在站內「?」。
-- **待辦**：本工作階段的網路連不到 x.com 與 karpathy.ai，英文原文和官方原始碼 zip 都還沒存。Claude Code 接手時請：
-  1. 下載 `https://karpathy.ai/usaciv/usaciv-source.zip` 到 `docs/references/archive/`，記下下載日期與 sha256。
-  2. 與下面的 pablo 匯入版比對內容是否一致，把結果寫在這裡。
-  3. 存一份貼文英文原文（文字即可）到 `karpathy-post.txt`。
+- **英文原文**：`karpathy-post.txt`。2026-12-02 用 瀏覽器，以未登入訪客身分開啟頁面，從顯示原文（未經翻譯）的正文元素取得文字，並與截圖核對。
+- 原文截圖：`karpathy-post-original-1.png`、`karpathy-post-original-2.png`（同日擷取，英文原文；當時 330.7 萬次瀏覽）
 
 ## Karpathy 原版程式碼（第三方匯入，暫代）
 
