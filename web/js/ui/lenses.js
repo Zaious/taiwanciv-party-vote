@@ -59,7 +59,7 @@ export function lensValueAt(lens, t) {
 }
 
 const TERRAIN = { id: null, icon: "terrain", emoji: "🗺️", name: "地形" };
-const RECENT_KEY = "taiwanciv.recentLenses";
+const RECENT_KEY = "taiwanciv-party-vote.recentLenses";
 const DEFAULT_RECENT = ["density", "income", "bachelors"];
 const BINS = 40;
 const SCALE_HINT = "把游標移到色階上或拖曳，地圖只顯示那段範圍";

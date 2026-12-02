@@ -1,5 +1,5 @@
 [project]
-name = "taiwanciv"
+name = "taiwanciv-party-vote"
 version = "0.1.0"
 description = "A Civilization-style visualizer of the real Taiwan (port of Karpathy's usaciv)"
 requires-python = ">=3.11"

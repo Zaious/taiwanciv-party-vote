@@ -5,7 +5,7 @@
 ## 2026-12-01
 
 1. **起點**：要做 Karpathy usaciv 風格的臺灣地圖，以 2026 縣市長、議員選舉結果作為政黨領土。
-2. **先以 threeaus/chinaciv 為底做了一版**（簡轉繁、2.5 km 網格、選舉介面草稿）。成果留在 `_archive/chinaciv-base/`，歷史規劃見 `docs/PLAN_history_chinaciv-phase.md`。
+2. **先以 threeaus/chinaciv 為底做了一版**（簡轉繁、2.5 km 網格、選舉介面草稿）。成果留在 `_archive/chinaciv-base/`（資料夾原名 taiwan-civ），歷史規劃見 `docs/PLAN_history_chinaciv-phase.md`。
 3. **查到已有臺灣版**：i-am-alvin/taiwanciv（底座）、unowhat/twciv（加了 2026 選舉）、chuanyuj/twciv、lucemia/taiwanciv。
 4. **不 fork unowhat/twciv**。查證：它的選舉只到鄉鎮；縣市長有分鄉鎮得票，議員只有縣市總席次；用選舉當晚計票（11/29 00:21）；疆界沒有依政黨上色。可借用的只有中選會網頁解析 `_cec_html.py` 與旗標色章 `paintMark`（MIT，需署名）。
 5. **改 fork i-am-alvin/taiwanciv**（commit `431789f`），因為臺灣地形美術與管線已完成。
@@ -18,6 +18,18 @@
     - 採用：只有兩層。第一層＝中選會推薦政黨；第二層＝陣營（單一政黨），由「共識本」決定，透過 PR 維護。
     - 聯盟只在使用者介面裡自組，不寫回資料。
 11. **共識本第一筆**：高虹安，陣營＝台灣民眾黨，狀態＝共識（維護者裁定）。
-12. **待定**：共識本的合併門檻；交通圖層去留；正式數字以中選會公告（依程序 12/4 公告當選人）為準。
+12. **待定**：共識本的合併門檻（不急，開放外部 PR 前再定）。正式數字以中選會公告（依程序 12/4 公告當選人）為準。
 13. **留存備查**：Karpathy 貼文截圖、原版程式碼（暫以 pablo-mayrgundter 的匯入版代替，待與官方 zip 比對）、Liang-Bin Hsueh 的 FB 貼文。見 `docs/references/`。
 14. **工作環境**：本對話的網路代理擋住中選會、NOAA、OSM、karpathy.ai。後續改由本機 Claude Code 接手資料下載。
+15. **交通圖層先保留**（國道、快速公路、省道、高鐵、臺鐵、港口、機場；屬地理不屬社經）。
+16. **Karpathy 原始貼文**：網址 https://x.com/karpathy/status/2125779541952246039 ；本對話抓不到（x.com 拒絕抓取，搜尋也找不到原文轉載），英文原文列為 Claude Code 的待辦。
+
+## 2026-12-02
+
+17. **定名**：專案名稱、GitHub repo、本機資料夾一律叫 `taiwanciv-party-vote`。
+    - 線上 repo 為 `Zaious/taiwanciv-party-vote`，GitHub Pages 為 `https://zaious.github.io/taiwanciv-party-vote/`。
+    - 本機資料夾由 `taiwan-civ` 改為 `taiwanciv-party-vote`。
+    - 避開 `taiwanciv`（i-am-alvin、lucemia 已用）與 `twciv`（unowhat、chuanyuj 已用）。
+    - 理由：GitHub Pages 網址在改名後不會自動轉址，要在公開前定案。
+    - 已同步修改：分享卡與 canonical 網址、share.js、預告片網址、說明與百科的原始碼連結（並註明 fork 自 i-am-alvin/taiwanciv）、pyproject 與 uv.lock 名稱、打包檔名、下載 User-Agent、瀏覽器儲存鍵名、程式註解、README、CLAUDE.md。
+    - git 分支仍叫 `taiwanciv-party`（這個工作環境無法安全執行 git 改名），交由 Claude Code 改為 `main`。

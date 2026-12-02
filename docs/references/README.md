@@ -4,7 +4,7 @@
 
 ## Andrej Karpathy 的貼文
 
-- 網址：https://x.com/karpathy/status/2125779541952246039（網址取自下方 Liang-Bin Hsueh 貼文中的連結）
+- 網址：https://x.com/karpathy/status/2125779541952246039（取自下方 Liang-Bin Hsueh 貼文中的連結；2026-12-01 嘗試抓取，x.com 拒絕抓取，網路搜尋也找不到原文轉載）
 - 發文時間：2026/11/26 上午 10:31（截圖上的顯示時間，臺灣時區）
 - 截圖：`karpathy-usaciv-post-1.png`、`karpathy-usaciv-post-2.png`（維護者於 2026-12-01 13:03 截圖；X 介面顯示為 Grok 翻譯的中文，非原文；當時 326 萬次查看）
 - 貼文提到的作品：https://karpathy.ai/usaciv/，原始碼連結在站內「?」。
@@ -26,5 +26,5 @@
 
 ## 本 repo 的血緣
 
-Karpathy usaciv（MIT）→ [i-am-alvin/taiwanciv](https://github.com/i-am-alvin/taiwanciv)（MIT，fork 自 commit `431789ffb7c17e1b48f6e52c13ee72ff6d02ca5f`，2026-11-27）→ 本 repo（taiwanciv-party）。
+Karpathy usaciv（MIT）→ [i-am-alvin/taiwanciv](https://github.com/i-am-alvin/taiwanciv)（MIT，fork 自 commit `431789ffb7c17e1b48f6e52c13ee72ff6d02ca5f`，2026-11-27）→ 本 repo（taiwanciv-party-vote）。
 另參考（未 fork）：[unowhat/twciv](https://github.com/unowhat/twciv)、[threeaus/chinaciv](https://github.com/threeaus/chinaciv)。

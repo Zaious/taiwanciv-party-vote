@@ -36,11 +36,11 @@ async function loadJSON(name, optional = false) {
 
 // Optional data files (docs/DATA_CONTRACTS.md). Small map-layer files are fetched right after the first frame; the
 // others only when something asks for them (app.loadData(name)). A missing file (404) loads as null.
-// taiwanciv-party: wonders and trade routes were socio-economic layers and are not built.
+// taiwanciv-party-vote: wonders and trade routes were socio-economic layers and are not built.
 const EAGER_DATA = ["infrastructure"];
 // Files this build leaves out on purpose (docs/PORTING.md: no military layer for Taiwan). loadData() answers null
 // for them without a request, so nothing logs a 404 and every consumer takes its "no data" path.
-// taiwanciv-party: socio-economic files are not built; anything asking for them gets null without a request.
+// taiwanciv-party-vote: socio-economic files are not built; anything asking for them gets null without a request.
 const OMITTED_DATA = new Set(["military", "wonders", "trade", "resources", "citizens", "districts", "disasters", "counties"]);
 const DATA_NAME = /^[a-z0-9_-]+$/;
 
@@ -830,7 +830,7 @@ async function main() {
     fileName: () => {
       const sel = shareInfo().selection;
       const place = sel ? slug(sel.name_en) : "";
-      return `taiwanciv-${state.lens?.id || "terrain"}${place ? "-" + place : ""}.png`;
+      return `taiwanciv-party-vote-${state.lens?.id || "terrain"}${place ? "-" + place : ""}.png`;
     },
     onToast: toast,
   });

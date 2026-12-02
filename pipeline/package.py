@@ -1,7 +1,7 @@
-"""Build the deploy package: one file, taiwanciv.zip in the project root. It unzips to a taiwanciv/ folder holding the static
-site, ready to upload as /taiwanciv/. (dist/taiwanciv/ is the same folder unzipped, kept for local testing.)
+"""Build the deploy package: one file, taiwanciv-party-vote.zip in the project root. It unzips to a taiwanciv-party-vote/ folder holding the static
+site, ready to upload as /taiwanciv-party-vote/. (dist/taiwanciv-party-vote/ is the same folder unzipped, kept for local testing.)
 
-The site gets a copy of the source code as taiwanciv-source.zip, linked from the in-app help, so anyone can download,
+The site gets a copy of the source code as taiwanciv-party-vote-source.zip, linked from the in-app help, so anyone can download,
 run and remix it. Both zips are deterministic (sorted entries, fixed timestamps), so rebuilding from unchanged files
 gives byte-identical archives.
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .core.paths import ROOT, WEB
 
-NAME = "taiwanciv"
+NAME = "taiwanciv-party-vote"
 DIST = ROOT / "dist"
 SITE = DIST / NAME
 SOURCE_ZIP = f"{NAME}-source.zip"

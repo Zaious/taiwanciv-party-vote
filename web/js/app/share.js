@@ -5,8 +5,8 @@ import { SERIF, SANS } from "../fonts.js";
 
 // The address printed on shared images. Set it to the published site (e.g. "example.com/atlas"); when left
 // empty, the page's own host and path are used, except on a local dev server, where SITE_FALLBACK is printed.
-export const SITE_URL = "i-am-alvin.github.io/taiwanciv";
-const SITE_FALLBACK = "taiwanciv";
+export const SITE_URL = "zaious.github.io/taiwanciv-party-vote";
+const SITE_FALLBACK = "taiwanciv-party-vote";
 
 export function siteLabel() {
   if (SITE_URL) return SITE_URL;

@@ -4,12 +4,12 @@
 
 ## 現況
 
-- 已從 i-am-alvin/taiwanciv fork（git branch `taiwanciv-party`，remote `upstream`）。
+- 已從 i-am-alvin/taiwanciv fork（git branch 暫為 `taiwanciv-party`，待改 `main`；remote `upstream`）。
 - **前端已拔掉社經**：
   - 不載入顧問團、城市檢視（市民、城區）。
   - 不請求奇觀、貿易、資源、市民、城區、災害、鄉鎮統計檔。
   - 上方列只剩人口，失業率在沒有資料時隱藏。
-- **資料已瘦身**：`web/data` 只剩 world、cities、states、nation、infrastructure、sources。
+- **資料已瘦身**：`web/data` 只剩 world、cities、states、nation、infrastructure（交通圖層，決定保留）、sources。
   - cities、states、nation 是用 `scripts/strip_socioeconomic.py` 從上游的成品裁出來的，因為上游 repo 不含原始資料，這個工作階段又連不到各發布機關，沒辦法重建。
 - **管線已刪除社經的 source 與 builder**；`cities`、`states` 兩個 builder 仍依賴 `dgbas_labor`、`ics_census`、`mof_county_income`（見待辦 2）。
 - **選舉介面已接上**，等真資料：
@@ -36,7 +36,7 @@
 5. **村里圖層**：taiwan-atlas `villages-10t.json`，先核對 2026 年的村里名與代碼。放大到一定程度後，從六角格換成村里多邊形。
 6. **分裂投票視覺**（見下節）。
 7. **百科與說明**：改寫 `web/js/ui/pedia.js`、`help.js`、`share.js` 中提到社經資料的段落；寫入方法論摘要與資料來源。
-8. **共識本流程**：合併門檻（待維護者定）、PR 與 issue 範本、CI 檢查 YAML 格式。
+8. **共識本流程**（不急，開放外部 PR 前完成）：合併門檻（待維護者定）、PR 與 issue 範本、CI 檢查 YAML 格式。
 9. **留存**：下載 karpathy.ai 官方原始碼 zip 並比對（見 `docs/references/README.md`）。
 
 ## `election.json` 格式（前端已依此實作）

@@ -11,3 +11,5 @@ dist/
 usaciv.zip
 /data
 docs/references/archive/*.zip
+_archive/
+_to_delete/

@@ -58,7 +58,7 @@ export function prepareWorld(world, cities, extras = {}) {
     for (let m = 0; m < STATE_PALETTE.length && used.has(STATE_PALETTE[k]); m++) k = (k + 1) % STATE_PALETTE.length;
     stateColor[s] = STATE_PALETTE[k];
   }
-  // taiwanciv-party: a county takes the colour of its mayor-elect's party (data/election.json, ui/election.js).
+  // taiwanciv-party-vote: a county takes the colour of its mayor-elect's party (data/election.json, ui/election.js).
   // Without election data the greedy palette above stays.
   const stateParty = new Array(nStates).fill(null);
   const el = extras.election;

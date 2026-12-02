@@ -14,7 +14,7 @@ const inkOn = (hex) => {
 };
 const CATEGORY = { energy: "能源", mineral: "礦產", agri: "農業", other: "其他" };
 const SCALE_NAME = { log: "對數", linear: "線性" };
-const SOURCE_URL = "https://github.com/i-am-alvin/taiwanciv";
+const SOURCE_URL = "https://github.com/Zaious/taiwanciv-party-vote";
 const UPSTREAM_URL = "https://karpathy.ai/usaciv/"; // the original's own address (its index.html canonical)
 const DEFAULT_PAGE = "About this map";
 const num = (v) => (Number.isFinite(v) ? v.toLocaleString("zh-TW") : "–");
@@ -52,7 +52,7 @@ export function initPedia(data) {
       / 或 ⌘K 搜尋 · L 切換濾鏡 · R 顯示或隱藏資源 · ? 查看所有快捷鍵 · Esc 關閉。</p>
       <p>網址列隨時保存目前畫面的連結（濾鏡、選取對象與視角）；按「分享」可以複製連結或下載圖片。</p>
       <h4>原始碼與致謝</h4>
-      <p>taiwanciv 改編自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權），
+      <p>taiwanciv-party-vote fork 自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a>，源自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權），
       把同一套地圖引擎搬到臺灣的公開資料上。原始碼：
       <a href="${SOURCE_URL}" target="_blank" rel="noopener">${esc(SOURCE_URL.replace(/^https:\/\//, ""))}</a></p>` },
     { id: "Yields", title: "產出", html: () => {
