@@ -8,7 +8,10 @@ from pathlib import Path
 
 from pipeline import check
 
-from test_check import dataset
+try:
+    from .test_check import dataset
+except ImportError:
+    from test_check import dataset
 
 
 def write(web, interim, tmp):

@@ -7,8 +7,8 @@ import math
 import urllib.parse
 
 from ..core.source import Source, SourceInfo
+from .osm_taiwan import overpass
 
-ENDPOINT = "https://overpass.private.coffee/api/interpreter"
 BBOX = (21.8, 118.0, 26.5, 122.1)  # south, west, north, east
 QUERY = (
     "[out:json][timeout:300];"
@@ -44,8 +44,7 @@ class TwRivers(Source):
     )
 
     def fetch(self, force=False):
-        url = f"{ENDPOINT}?data={urllib.parse.quote(QUERY)}"
-        self.download(url, FILE, force=force)
+        overpass(self, QUERY, FILE, force)
 
     def process(self):
         data = json.loads((self.raw_dir / FILE).read_text(encoding="utf-8"))

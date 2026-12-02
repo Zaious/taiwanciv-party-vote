@@ -1,13 +1,9 @@
 """Cities = the 22 counties and cities (縣市), placed at their most populous township.
 
-Taiwan's economic statistics (jobs by industry, unemployment, census value added) stop at the county level, so the
-county plays the role of a US metro area. Each city keeps a true position (x, y): the centroid of its most populous
-township (household registration, end of the latest year), and gets one land cell for its banner, snapped to the
-nearest own land cell when that is water, and nudged up to 2 rings away when a bigger city already holds it.
-Gold is the census value added of the county (see yields.py). Population growth compares year-end registered
-populations (see growth.py). For the City view each city also gets its member townships, a hex footprint (cells
-where most township samples are member townships), its yearly population series, ranks and its 5 nearest peers by
-population (see docs/DATA_CONTRACTS.md).
+Each city keeps its identity, true position (x, y) at the centroid of its most populous
+township (household registration, end of the latest year), one land cell for its banner,
+population, member townships, and hex footprint. Socio-economic yields are intentionally
+omitted (election-only map).
 """
 
 from __future__ import annotations
@@ -18,9 +14,8 @@ from ..core.geo import MapProjection
 from ..core.hexgrid import HexGrid
 from ..core.store import load_interim, load_interim_payload, write_web
 from .growth import Growth
-from .yields import INDUSTRIES, YIELDS, economy
 
-REQUIRES = ["_world", "tw_boundaries", "ris_population", "dgbas_labor", "ics_census", "mof_county_income"]
+REQUIRES = ["_world", "tw_boundaries", "ris_population"]
 PRODUCES = ["cities.json", "nation.json"]
 
 CAPITAL = "63000"  # 臺北市, seat of the central government
@@ -90,8 +85,6 @@ def ring_centroid(rings: list[list[tuple[float, float]]]) -> tuple[float, float]
 
 
 FOOTPRINT_MAJORITY = 4  # of a cell's 7 township samples
-PEERS = 5
-RANK_KEYS = ["population", "gdp", "gdp_per_capita", "growth"] + [y["key"] for y in YIELDS]
 
 
 def footprints(world: dict, members: dict[str, list[str]]) -> dict[str, set[int]]:
@@ -113,41 +106,11 @@ def footprints(world: dict, members: dict[str, list[str]]) -> dict[str, set[int]
     return out
 
 
-def add_ranks(cities: list[dict]) -> None:
-    """ranks: 1 = highest among all cities, null where the value is null (cities are sorted by population,
-    so ties keep population order). peers: the PEERS cities closest in population (by ratio)."""
-    def value(c, key):
-        if key == "gdp_per_capita":
-            return c["gdp"] / c["population"] if c.get("gdp") is not None and c.get("population") else None
-        if key in ("population", "gdp", "growth"):
-            return c.get(key)
-        return c["yields"].get(key)
-
-    for c in cities:
-        c["ranks"] = {}
-    for key in RANK_KEYS:
-        have = [c for c in cities if value(c, key) is not None]
-        have.sort(key=lambda c: -value(c, key))
-        for r, c in enumerate(have, 1):
-            c["ranks"][key] = r
-        for c in cities:
-            c["ranks"].setdefault(key, None)
-    for i, c in enumerate(cities):
-        lp = math.log(c["population"])
-        near = sorted((abs(math.log(o["population"]) - lp), j) for j, o in enumerate(cities) if j != i)
-        c["peers"] = [cities[j]["id"] for _, j in near[:PEERS]]
-
-
 def build() -> None:
     world = load_interim("_world")
     bounds = load_interim("tw_boundaries")
     ris_payload = load_interim_payload("ris_population")
     ris = ris_payload["data"]
-    labor_payload = load_interim_payload("dgbas_labor")
-    labor = labor_payload["data"]
-    census_payload = load_interim_payload("ics_census")
-    census = census_payload["data"]
-    income = load_interim("mof_county_income")
     proj = MapProjection(**world["projection"])
     grid = HexGrid(**world["grid"])
     owner = world["owner"]
@@ -165,8 +128,6 @@ def build() -> None:
         seat = max(towns, key=lambda t: ris["towns"][t["geoid"]]["pop"][-1] or 0)
         lon, lat = ring_centroid(seat["rings"])
         x, y = proj(lon, lat)
-        econ = economy(growth.population(fips), labor["counties"].get(fips), census["counties"].get(fips),
-                       census["year"], income["counties"].get(fips))
         cities.append({
             "id": fips,
             "name": s["name"],
@@ -179,13 +140,11 @@ def build() -> None:
             "x": round(x, 1),
             "y": round(y, 1),
             "cell": grid.cell_at(x, y),
-            **econ,
-            "growth": growth.county(fips),
-            "growth_years": growth.years,
+            "population": growth.population(fips),
             "counties": sorted(t["geoid"] for t in towns),
-            "pop_series": growth.series(ris["counties"].get(fips)),
+            "yields": {},
         })
-    cities.sort(key=lambda c: -c["population"])
+    cities.sort(key=lambda c: -(c["population"] or 0))
 
     taken: set[int] = set()
     snapped, moved, shared = [], [], []
@@ -214,7 +173,6 @@ def build() -> None:
                 own_only.append(c["name"])
             cells = cells | {c["cell"]}
         c["footprint"] = sorted(cells)
-    add_ranks(cities)
 
     print(f"    {len(cities)} cities, placed at their most populous township")
     for c in cities:
@@ -224,29 +182,20 @@ def build() -> None:
         ("moved to a free neighbouring cell", moved),
         ("still sharing a cell", shared),
         ("with a one-hex footprint", own_only),
-        ("without jobs (not in the Manpower Survey)", [c["name"] for c in cities if c["employed"] is None]),
     ):
         if items:
             print(f"    {len(items)} {label}: {', '.join(items)}")
 
-    nation = economy(growth.population(), labor["nation"], census["nation"], census["year"], income["nation"])
-    # The Manpower Survey's national figures cover the Taiwan area (without Kinmen and Lienchiang).
-    nation["growth"] = growth.nation()
-    nation["growth_years"] = growth.years
-    nation["pop_series"] = growth.series(ris["nation"])
     write_web("cities.json", cities)
     write_web(
         "nation.json",
         {
-            "vintage": f"戶籍人口 {growth.end} 年底；人力資源調查 {labor['year']} 年平均",
+            "vintage": f"戶籍人口 {growth.end} 年底",
             "year": growth.end,
-            "gdp_vintage": f"{census['year']} 年工業及服務業普查（生產毛額）",
-            "nation": nation,
-            "yields": YIELDS,
-            "industries": {k: label for k, (_, label) in INDUSTRIES.items()},
-            "gdp_industries": {},
-            "income_year": income["year"],
             "currency": "TWD",
             "country": {"name": "臺灣", "name_en": "Taiwan", "abbr": "TW"},
+            "nation": {"population": growth.population(), "yields": {}},
+            "yields": [],
+            "industries": {},
         },
     )

@@ -12,8 +12,7 @@ from .catalog_zh import LICENSES, ZH
 REQUIRES: list[str] = []
 PRODUCES = ["sources.json"]
 RUN_LAST = True
-CORE = ["ris_population", "dgbas_labor", "ics_census", "mof_county_income", "tw_boundaries", "srtm15", "worldcover",
-        "natural_earth"]
+CORE = ["cec_2026", "ris_population", "tw_boundaries", "srtm15", "worldcover", "natural_earth"]
 
 
 def build() -> None:

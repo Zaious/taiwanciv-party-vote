@@ -1,12 +1,8 @@
 """OpenStreetMap extracts for Taiwan through the Overpass API: freeways, expressways, provincial highways and
-railways as line work; airports and commercial harbours as points; power plants as points.
-
-Two sources share this module so the map's roads do not depend on the power-plant query and vice versa:
+railways as line work; airports and commercial harbours as points.
 
 * ``osm_tw_transport``: ways tagged highway=motorway|trunk|primary and railway=rail, plus the centre points of
   aerodromes that carry an IATA code and of named landuse=harbour areas.
-* ``osm_tw_power``: the centre point and name of every power=plant element. OSM's own capacity tags are never read:
-  capacities come from Taipower (see ``taipower.py``), OSM only says where a plant is.
 
 Overpass mirrors are flaky, so each query walks a list of mirrors: a mirror is probed first (its /status page), and a
 reply without elements or with a ``remark`` (Overpass answers a server-side timeout with HTTP 200) is discarded.
@@ -219,37 +215,3 @@ class OsmTwTransport(Source):
             "airports": airports,
             "harbours": harbours,
         }
-
-
-class OsmTwPower(Source):
-    info = SourceInfo(
-        id="osm_tw_power",
-        title="Power plant positions (OpenStreetMap power=plant)",
-        publisher="OpenStreetMap contributors, via the Overpass API",
-        homepage="https://www.openstreetmap.org/",
-        license=LICENSE,
-        description="Name and centre point of every power=plant element around Taiwan in OpenStreetMap. Taipower "
-        "publishes each plant's units and capacity but no coordinates, so OSM says where a plant is and nothing "
-        "else: the capacities OSM mappers typed in are not read.",
-        used_for=["Positions of the power plants, dams and wind farms on the resources layer"],
-    )
-
-    FILE = "plants.json"
-    QUERY = f'[out:json][timeout:120];nwr["power"="plant"]({BBOX});out tags center;'
-
-    def fetch(self, force=False):
-        overpass(self, self.QUERY, self.FILE, force)
-
-    def process(self):
-        els, stamp = _load(self, self.FILE)
-        plants = []
-        for el in els:
-            t = el.get("tags", {})
-            pt = _point(el)
-            if pt is None or not (t.get("name") or t.get("name:en")):
-                continue
-            plants.append({"osm": f"{el['type']}/{el['id']}", "name": t.get("name"), "name_en": t.get("name:en"),
-                           "source": t.get("plant:source"), "operator": t.get("operator"),
-                           "lon": pt[0], "lat": pt[1]})
-        print(f"    {len(plants)} named power plants in the window (of {len(els)} elements)")
-        return {"vintage": f"OpenStreetMap, {stamp[:10] or '?'}", "_files": [self.FILE], "plants": plants}

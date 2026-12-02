@@ -44,3 +44,8 @@
     - **矛盾處理（維護者裁決：以中選會網頁為基準）**：交叉比對抓到全國唯一一處差異——臺北市中山區康樂里第 929 所於 `all.zip`（11/29 00:59）誤把蔣萬安 353 票登於蕭文乾名下，中選會網頁已更正。程式於 `fetch` 階段自動定位並快取差異投開票所網頁，於 `process` 離線套用並記於 `corrections`，達成 100% 校對一致。
     - 縣市長與議員各自保留原始選舉人數與投票數（不調整、各用各的分母），因選民可能只投其中一項且選舉人名冊略有差異。
     - 產出 `data/interim/cec_2026.json`（12.03 MB）：22 縣市長（國民黨 11、民進黨 10、無黨籍 1）、918 席議員（221 選區：一般 161、平地原住民 23、山地原住民 37）。候選人識別碼格式定案為 `{縣市5}-{TC|T1|T2|T3}-{選區2}-{號次}`（例如高虹安 `10018-TC-00-1`）。待中選會 12/4 公告正式當選人名單後重抓比對。
+22. **瘦身管線、重建 `web/data` 與清理測試（待辦第 2 項完成）**：
+    - `pipeline/build/cities.py` 與 `states.py` 移除對 `dgbas_labor`、`ics_census`、`mof_county_income` 與 `yields.py` 的依賴，只保留身分、位置、人口、`footprint`、`label`；刪除上述三個社經來源與 `pipeline/build/yields.py`。
+    - 刪除 `pipeline/sources/osm_taiwan.py` 中的 `OsmTwPower`（`osm_tw_power`，電廠屬社經）；並讓 `tw_rivers.py` 共用 `osm_taiwan.py` 的多 Overpass 鏡像輪詢（避免單一站台逾時）。
+    - 更新 `catalog.py` / `catalog_zh.py`（移除已刪來源、加入 `cec_2026`），完整抓取底圖與交通原始檔並從頭重建 `web/data/`（`world.json`、`cities.json`、`states.json`、`nation.json`、`infrastructure.json`、`sources.json`），隨後刪除過渡用的 `scripts/strip_socioeconomic.py`。
+    - 刪除 `tests_us/`，調整 `pipeline/check.py` 與 `tests/test_check.py`、`test_builders.py` 對齊瘦身後的選舉專用格式，並補 `tests/__init__.py` 讓 `uv run python -m unittest`（64 項測試）與 `uv run python -m pipeline check`（12 pass, 0 fail）全數通過。

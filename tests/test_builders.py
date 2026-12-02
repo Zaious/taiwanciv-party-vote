@@ -35,7 +35,7 @@ class RealRegistryTest(unittest.TestCase):
     def test_discovered_builders(self):
         self.assertIn("world", BUILDERS)
         self.assertIn("catalog", BUILDERS)
-        self.assertNotIn("yields", BUILDERS, "helpers without build() are not builders")
+        self.assertNotIn("growth", BUILDERS, "helpers without build() are not builders")
         for name, mod in BUILDERS.items():
             self.assertTrue(callable(mod.build), name)
             self.assertIsInstance(mod.PRODUCES, list, name)
