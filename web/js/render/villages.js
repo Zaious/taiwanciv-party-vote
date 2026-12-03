@@ -141,6 +141,15 @@ export function createVillageLayer() {
       if (!c || !c.electorate) return NO_DATA_FILL;
       return css(rampColor(stops, scaleFn(c.ballots / c.electorate)));
     }
+    if (id === "council_ind_share" || id === "council_third_share") {
+      const c = rec.c;
+      if (!c || !c.valid) return NO_DATA_FILL;
+      const bp = c.by_party || {};
+      const vSum = id === "council_ind_share"
+        ? (bp.ind || 0)
+        : Object.entries(bp).reduce((s, [pid, n]) => (pid === "kmt" || pid === "dpp" || pid === "ind" ? s : s + n), 0);
+      return css(rampColor(stops, scaleFn(vSum / c.valid)));
+    }
     if (id === "split_bivar") {
       const m = rec.m, c = rec.c;
       if (!m || !c || !m.valid || !c.valid) return NO_DATA_FILL;

@@ -431,6 +431,8 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
     v_c_win: list[int | None] = [None] * n
     v_cd_win: list[int | None] = [None] * n
     v_c_turn: list[float | None] = [None] * n
+    v_c_ind: list[float | None] = [None] * n
+    v_c_third: list[float | None] = [None] * n
     v_sp_kmt: list[float | None] = [None] * n
     v_sp_dpp: list[float | None] = [None] * n
     v_sp_biv: list[int | None] = [None] * n
@@ -451,6 +453,11 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
         if cr:
             v_c_win[i] = _winner_cat(cr["by_party"])
             v_c_turn[i] = _ratio(cr["ballots"], cr["electorate"])
+            if cr["valid"] > 0:
+                ind_v = cr["by_party"].get("ind", 0)
+                third_v = sum(v for pid, v in cr["by_party"].items() if pid not in ("kmt", "dpp", "ind"))
+                v_c_ind[i] = _ratio(ind_v, cr["valid"])
+                v_c_third[i] = _ratio(third_v, cr["valid"])
         dkey = cd_map.get(g)
         if dkey and dkey in cd_stats:
             v_cd_win[i] = _winner_cat(Counter(cd_stats[dkey]["c"]))
@@ -569,6 +576,40 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
                 "source": "cec_2026",
                 "description": "各鄉鎮市區 2026 縣市議員選舉投票率（投票數 ÷ 選舉人數）。",
                 "values": v_c_turn,
+            },
+            {
+                "id": "council_ind_share",
+                "group": "council",
+                "name": "無黨籍議員得票率",
+                "icon": "l-council",
+                "emoji": "⚪",
+                "unit": "",
+                "format": "pct",
+                "scale": "linear",
+                "domain": [0.0, 0.7],
+                "ramp": ["#1e293b", "#64748b", "#cbd5e1", "#f8fafc"],
+                "note": "無黨籍（未經政黨推薦）議員候選人合計得票 ÷ 該區議員有效票；反映地方派系與非政黨經營勢力。",
+                "higher_is": "neutral",
+                "source": "cec_2026",
+                "description": "各鄉鎮市區 2026 無黨籍議員候選人合計得票率。",
+                "values": v_c_ind,
+            },
+            {
+                "id": "council_third_share",
+                "group": "council",
+                "name": "第三勢力議員得票率",
+                "icon": "l-council",
+                "emoji": "🌀",
+                "unit": "",
+                "format": "pct",
+                "scale": "linear",
+                "domain": [0.0, 0.35],
+                "ramp": ["#1a2433", "#1e6070", "#22c1c3", "#f0b429"],
+                "note": "除國民黨、民進黨與無黨籍以外之所有政黨（民眾黨、時代力量、親民黨、勞動黨、新黨、社民黨、台聯、基進、綠黨、小歐盟等）議員合計得票率。",
+                "higher_is": "neutral",
+                "source": "cec_2026",
+                "description": "各鄉鎮市區 2026 第三勢力政黨議員候選人合計得票率。",
+                "values": v_c_third,
             },
             {
                 "id": "split_bivar",
