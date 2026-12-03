@@ -53,7 +53,7 @@ const snapshotModule = import("./render/snapshot.js").catch(() => null);
 
 const PANEL_W = 394; // city panel width + margins (css #city-panel)
 const TOPBAR_H = 40;
-const CACHE_MARGIN = 160; // css px of map rendered beyond each edge of the viewport, so short pans are a blit
+const CACHE_MARGIN = 520; // css px beyond viewport: at default desktop zoom, the entire Taiwan map fits in 1 cache (0 pan rebuilds)
 const PAN_LEAD = 0.6; // a pan that runs off the cache re-renders it shifted this share of the margin ahead
 const DOUBLE_MS = 260;
 const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
@@ -156,10 +156,13 @@ async function main() {
     const v = cam.view();
     const m = CACHE_MARGIN / s;
     const ox = lead ? lead[0] * PAN_LEAD * m : 0, oy = lead ? lead[1] * PAN_LEAD * m : 0;
-    const vp = {
-      x0: v.x0 - m + ox, y0: v.y0 - m + oy, x1: v.x1 + m + ox, y1: v.y1 + m + oy, s, dpr,
-      cssW: cam.w + 2 * CACHE_MARGIN, cssH: cam.h + 2 * CACHE_MARGIN,
-    };
+    const x0 = Math.min(v.x0, Math.max(-m * 0.15, v.x0 - m + ox));
+    const y0 = Math.min(v.y0, Math.max(-m * 0.15, v.y0 - m + oy));
+    const x1 = Math.max(v.x1, Math.min(world.width + m * 0.15, v.x1 + m + ox));
+    const y1 = Math.max(v.y1, Math.min(world.height + m * 0.15, v.y1 + m + oy));
+    const cssW = Math.max(1, (x1 - x0) * s);
+    const cssH = Math.max(1, (y1 - y0) * s);
+    const vp = { x0, y0, x1, y1, s, dpr, cssW, cssH };
     const W = Math.ceil(vp.cssW * dpr), H = Math.ceil(vp.cssH * dpr);
     if (cache.cv.width !== W || cache.cv.height !== H) {
       cache.cv.width = W;
@@ -277,7 +280,7 @@ async function main() {
     const ratio = c ? cam.scale / c.s : 1;
     // Re-render when the cache misses the view, when the zoom has settled, or when a zoom-in gets too blurry.
     // A pinch counts as moving: the scale changes every pointer event, and re-rendering each one would stall.
-    const settling = moving || gestureZoom;
+    const settling = moving || gestureZoom || !!drag;
     if (!covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2) {
       // A pure pan (same layer, same zoom) that ran off an edge: lead the new cache in that direction.
       const pan = sameKey && cam.scale === c.s && !gestureZoom

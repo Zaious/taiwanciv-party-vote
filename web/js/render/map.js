@@ -95,11 +95,78 @@ function layerOpts(ctx, vp, w, opts, extra) {
  * and restored around it. o = {Rpx, s, dpr, lod, lens, selectedCity, showResources, snapshot, app, cells, range,
  * world(), screen(), toScreen(x, y) → css px}. An error is logged once per layer and the layer is skipped.
  */
-// Pre-baked Civ terrain backdrop (land tiles + original-proportion terrain art) cached once per world.
-// Election lenses blit this single image in <1 ms and overlay flat translucent hexes or village polygons,
-// so panning and zooming never re-stamp thousands of small-hex terrain sprites.
-const BACKDROP_SCALE = 0.42; // Rpx = 25 * 0.42 = 10.5 px (~2213 x 2788 offscreen canvas)
+// Pre-baked Civ water & terrain backdrops cached once per world.
+// Blitting these single offscreen canvases in <1 ms eliminates 8,800 water hex fills,
+// ~2,500 radial water-blend gradients, and thousands of terrain sprites on every pan/zoom cache miss.
+const BACKDROP_SCALE = 0.45; // Rpx = 25 * 0.45 = 11.25 px (~1713 x 2313 offscreen canvas)
+const waterBackdropCache = new WeakMap();
 const backdropCache = new WeakMap();
+
+function getWaterBackdrop(w) {
+  let cv = waterBackdropCache.get(w);
+  if (cv) return cv;
+  const W = w.raw.width, H = w.raw.height;
+  const s = BACKDROP_SCALE;
+  cv = document.createElement("canvas");
+  cv.width = Math.ceil(W * s);
+  cv.height = Math.ceil(H * s);
+  const bctx = cv.getContext("2d");
+  bctx.fillStyle = OCEAN_BG;
+  bctx.fillRect(0, 0, cv.width, cv.height);
+  bctx.setTransform(s, 0, 0, s, 0, 0);
+  const { grid } = w;
+  const R = grid.R;
+  const grow = (R + 0.7 / s) / R;
+  const K = grid.corners.map(([x, y]) => [x * grow, y * grow]);
+  const waterCells = [];
+  const byColor = new Map();
+  for (let i = 0; i < grid.size; i++) {
+    if (!w.water[i]) continue;
+    waterCells.push(i);
+    const col = w.colors[i];
+    let list = byColor.get(col);
+    if (!list) { list = []; byColor.set(col, list); }
+    list.push(i);
+  }
+  for (const [col, list] of byColor) {
+    bctx.beginPath();
+    for (const i of list) {
+      const x = grid.cx(i), y = grid.cy(i);
+      bctx.moveTo(x + K[0][0], y + K[0][1]);
+      for (let k = 1; k < 6; k++) bctx.lineTo(x + K[k][0], y + K[k][1]);
+      bctx.closePath();
+    }
+    bctx.fillStyle = col;
+    bctx.fill();
+  }
+  const vp = { x0: 0, y0: 0, x1: W, y1: H, s, dpr: 1, cssW: cv.width, cssH: cv.height };
+  drawWater(bctx, vp, w, waterCells, { Rpx: R * s, s, lod: lodFor(R * s) });
+  waterBackdropCache.set(w, cv);
+  return cv;
+}
+
+function fillHexesBatched(ctx, grid, cells, K, colorOf, skip) {
+  const byColor = new Map();
+  for (const i of cells) {
+    if (skip(i)) continue;
+    const col = colorOf(i);
+    if (!col) continue;
+    let list = byColor.get(col);
+    if (!list) { list = []; byColor.set(col, list); }
+    list.push(i);
+  }
+  for (const [col, list] of byColor) {
+    ctx.beginPath();
+    for (const i of list) {
+      const x = grid.cx(i), y = grid.cy(i);
+      ctx.moveTo(x + K[0][0], y + K[0][1]);
+      for (let k = 1; k < 6; k++) ctx.lineTo(x + K[k][0], y + K[k][1]);
+      ctx.closePath();
+    }
+    ctx.fillStyle = col;
+    ctx.fill();
+  }
+}
 
 function getTerrainBackdrop(w) {
   let cv = backdropCache.get(w);
@@ -375,9 +442,14 @@ export function drawStatic(ctx, vp, w, opts) {
     ctx.fill();
   };
 
-  // 1. Water tiles, then the water art (texture, per-cell decoration, coast foam).
-  for (const i of cells) if (w.water[i]) tile(i);
-  drawWater(ctx, vp, w, cells, { Rpx, s, lod });
+  // 1. Water tiles + depth blend + ocean texture: blit pre-baked backdrop in <1 ms instead of
+  //    drawing 8,800 water hexes & thousands of radial gradients on every pan/zoom cache rebuild.
+  if (opts.lens || Rpx <= 22) {
+    ctx.drawImage(getWaterBackdrop(w), 0, 0, W, H);
+  } else {
+    fillHexesBatched(ctx, grid, cells, K, (i) => w.colors[i], (i) => !w.water[i]);
+    drawWater(ctx, vp, w, cells, { Rpx, s, lod });
+  }
   lap("water");
 
   const villageActive = !!(opts.villages && opts.villages.ready() && Rpx >= VILLAGE_MIN_RPX);
@@ -389,30 +461,19 @@ export function drawStatic(ctx, vp, w, opts) {
     // Blit pre-baked Civ terrain (forests, hills, mountains at original Civ proportion) in one fast call.
     ctx.drawImage(getTerrainBackdrop(w), 0, 0, W, H);
     if (opts.lens && !villageActive) {
-      // Small hexes only paint translucent party/metric color on top; no per-hex sprite redraw!
+      // Small hexes only paint batched translucent party/metric color on top; no per-hex sprite redraw!
       const pal = w.lensColors || w.colors;
       const { owner } = w.raw;
       ctx.save();
       ctx.globalAlpha = 0.56;
-      for (const i of cells) {
-        if (w.water[i] || owner[i] < 0) continue;
-        const x = grid.cx(i), y = grid.cy(i);
-        ctx.beginPath();
-        ctx.moveTo(x + K[0][0], y + K[0][1]);
-        for (let k = 1; k < 6; k++) ctx.lineTo(x + K[k][0], y + K[k][1]);
-        ctx.fillStyle = pal[i];
-        ctx.fill();
-      }
+      fillHexesBatched(ctx, grid, cells, K, (i) => pal[i], (i) => w.water[i] || owner[i] < 0);
       ctx.restore();
     }
   } else if (villageActive && opts.lens) {
     // Solid village mode: skip painting township hexes underneath; village polygons paint opaque fills.
-    for (const i of cells) {
-      if (w.water[i] || w.raw.owner[i] >= 0) continue;
-      tile(i);
-    }
+    fillHexesBatched(ctx, grid, cells, K, (i) => w.colors[i], (i) => w.water[i] || w.raw.owner[i] >= 0);
   } else {
-    for (const i of cells) if (!w.water[i]) tile(i);
+    fillHexesBatched(ctx, grid, cells, K, (i) => w.colors[i], (i) => !!w.water[i]);
   }
   lap("land");
   if (w.dim && !villageActive) drawBandEdge(ctx, w, r0, r1, c0, c1, s);
