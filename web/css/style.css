@@ -335,7 +335,9 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 
 .legend { padding: 8px 10px 9px; width: 300px; max-width: 100%; font-size: 11px; }
 .legend.behind { display: none; }
-.lg-head { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; }
+.legend.is-dragged { position: fixed !important; right: auto !important; bottom: auto !important; transform: none !important; z-index: 24; margin: 0; }
+.lg-head { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; cursor: grab; user-select: none; touch-action: none; }
+.legend.dragging .lg-head { cursor: grabbing; }
 .lg-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #1b2838; border: 1px solid var(--gold); color: var(--gold-bright); flex: none; }
 .legend .title { font-family: var(--serif); color: var(--gold-bright); font-size: 15px; letter-spacing: .06em; flex: 1; }
 .lg-close { width: 20px; height: 20px; }

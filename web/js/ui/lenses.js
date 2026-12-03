@@ -243,6 +243,59 @@ export function initLensDock(opts) {
   };
   const noteHtml = (l) => (l.note ? `<div class="lg-note">${esc(l.note)}</div>` : "");
 
+  let legendPos = null; // { left, top } when dragged by the user
+  function applyLegendPos() {
+    if (!legendPos || matchMedia("(max-width: 700px)").matches) {
+      legend.classList.remove("is-dragged");
+      legend.style.left = "";
+      legend.style.top = "";
+      return;
+    }
+    legend.classList.add("is-dragged");
+    const w = legend.offsetWidth || 300;
+    const h = legend.offsetHeight || 180;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, legendPos.left));
+    const top = Math.max(46, Math.min(window.innerHeight - h - 8, legendPos.top));
+    legendPos = { left, top };
+    legend.style.left = `${left}px`;
+    legend.style.top = `${top}px`;
+  }
+  function wireLegendDrag() {
+    const head = legend.querySelector(".lg-head");
+    if (!head) return;
+    head.title = "拖曳可移動濾鏡資訊視窗；雙擊還原右下角";
+    head.ondblclick = (e) => {
+      if (e.target.closest("button")) return;
+      legendPos = null;
+      applyLegendPos();
+    };
+    head.onpointerdown = (e) => {
+      if (e.button !== 0 || e.target.closest("button") || matchMedia("(max-width: 700px)").matches) return;
+      e.preventDefault();
+      const rect = legend.getBoundingClientRect();
+      const ox = e.clientX - rect.left;
+      const oy = e.clientY - rect.top;
+      legendPos = { left: rect.left, top: rect.top };
+      applyLegendPos();
+      legend.classList.add("dragging");
+      try { head.setPointerCapture(e.pointerId); } catch {}
+      const onMove = (ev) => {
+        legendPos = { left: ev.clientX - ox, top: ev.clientY - oy };
+        applyLegendPos();
+      };
+      const onUp = () => {
+        legend.classList.remove("dragging");
+        head.removeEventListener("pointermove", onMove);
+        head.removeEventListener("pointerup", onUp);
+        head.removeEventListener("pointercancel", onUp);
+      };
+      head.addEventListener("pointermove", onMove);
+      head.addEventListener("pointerup", onUp);
+      head.addEventListener("pointercancel", onUp);
+    };
+  }
+  window.addEventListener("resize", () => { if (legendPos && !legend.hidden) applyLegendPos(); });
+
   function renderCategoricalLegend(l) {
     const counts = catCounts(l);
     const sw = l.categories.map((c, k) => `<button type="button" class="lg-cat" data-k="${k}" aria-pressed="false"
@@ -269,6 +322,8 @@ export function initLensDock(opts) {
       const nb = catBand(l, +b.dataset.k);
       setBand(same(nb, band) ? null : nb);
     };
+    wireLegendDrag();
+    applyLegendPos();
   }
 
   function showCategoricalBand() {
@@ -327,6 +382,8 @@ export function initLensDock(opts) {
     };
     wireScale(legend.querySelector(".lg-scale"));
     drawHist();
+    wireLegendDrag();
+    applyLegendPos();
   }
 
   function drawHist() {

@@ -122,7 +122,7 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
       name: allyList.map((id) => partyOf(baseIdx, id).short).join("＋"),
       color: ALLY_COLOR,
     }] : []),
-    ...["kmt", "dpp", "tpp", "ind"].filter((id) => !allySet.has(id)).map((id) => {
+    ...["kmt", "dpp", "tpp", "ind"].filter((id) => !allySet.has(id) && (id !== "tpp" || baseIdx.has("tpp"))).map((id) => {
       const p = partyOf(baseIdx, id);
       return { id: p.id, name: p.short, color: p.color };
     }),
@@ -620,7 +620,7 @@ export function openSplitScatterModal(rawElection, w, {
       short: allyList.map((id) => partyOf(baseIdx, id).short).join("＋"),
       color: ALLY_COLOR,
     }] : []),
-    ...["kmt", "dpp", "tpp", "ind"].map((id) => {
+    ...["kmt", "dpp", "tpp", "ind"].filter((id) => id !== "tpp" || baseIdx.has("tpp")).map((id) => {
       const p = partyOf(baseIdx, id);
       return { id: p.id, short: p.short, color: p.color };
     }),
