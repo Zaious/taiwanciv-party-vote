@@ -18,6 +18,7 @@ import { drawTerrainGlyphs, GLYPHS_MIN_RPX } from "./art/terrain.js";
 import { drawCityTile, cityTileVisible, cityIsDot, metroSpill } from "./art/city.js";
 import { drawWater, drawRivers, strokeSegs } from "./art/water.js";
 import { lodFor } from "./art/lod.js";
+import { VILLAGE_MIN_RPX } from "./villages.js";
 
 export const OCEAN_BG = OCEAN_DEEP_CSS;
 export { cityIsDot } from "./art/city.js";
@@ -160,15 +161,30 @@ export function drawStatic(ctx, vp, w, opts) {
   drawWater(ctx, vp, w, cells, { Rpx, s, lod });
   lap("water");
 
-  // 2. Land tiles.
-  upTo(Z.LAND);
-  for (const i of cells) if (!w.water[i]) tile(i);
-  lap("land");
-  if (w.dim) drawBandEdge(ctx, w, r0, r1, c0, c1, s);
+  const villageActive = !!(opts.villages && opts.villages.ready() && Rpx >= VILLAGE_MIN_RPX);
 
-  // 3. Hex grid lines once hexes are big enough to read.
+  // 2. Land tiles (when village polygons are active under a lens, paint base terrain underneath so township
+  //    hex colors do not bleed behind semi-transparent village polygons).
+  upTo(Z.LAND);
+  if (villageActive && opts.lens) {
+    for (const i of cells) {
+      if (w.water[i]) continue;
+      const x = grid.cx(i), y = grid.cy(i);
+      ctx.beginPath();
+      ctx.moveTo(x + K[0][0], y + K[0][1]);
+      for (let k = 1; k < 6; k++) ctx.lineTo(x + K[k][0], y + K[k][1]);
+      ctx.fillStyle = css(w.terrainColors[i]);
+      ctx.fill();
+    }
+  } else {
+    for (const i of cells) if (!w.water[i]) tile(i);
+  }
+  lap("land");
+  if (w.dim && !villageActive) drawBandEdge(ctx, w, r0, r1, c0, c1, s);
+
+  // 3. Hex grid lines once hexes are big enough to read (hidden when switched to village polygons).
   upTo(Z.GRID);
-  if (Rpx > 11) {
+  if (Rpx > 11 && !villageActive) {
     ctx.beginPath();
     for (const i of cells) {
       if (w.water[i]) continue; // open water and lakes read as one surface, without the grid
@@ -188,6 +204,7 @@ export function drawStatic(ctx, vp, w, opts) {
   lap("grid");
   upTo(Z.GLYPHS);
   if ((!opts.lens || opts.lensBlend) && Rpx > GLYPHS_MIN_RPX) drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod });
+  if (villageActive) opts.villages.draw(ctx, vp, opts);
   lap("glyphs");
 
   // 5. Rivers and borders, clipped to the world rectangle.

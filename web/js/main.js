@@ -19,6 +19,7 @@ import { icon } from "./ui/icon.js";
 import { initSearch } from "./app/search.js";
 import { createEmitter, createHashState, createModes, createUi, createMapToggles } from "./app/api.js";
 import { drawHighlight, drawOverlays, invalidateHighlight, highlightBounds } from "./render/overlays.js";
+import { createVillageLayer, VILLAGE_MIN_RPX } from "./render/villages.js";
 import { resourceFilterSig, layerActive, layerError, Z as LAYER_Z } from "./render/map.js";
 import { installExtensions } from "./ext/index.js";
 import { initShare } from "./app/share.js";
@@ -78,6 +79,7 @@ async function main() {
   const cityById = new Map(cities.map((c) => [c.id, c]));
   const overlays = []; // app.registerOverlay(), sorted by z
   const staticLayers = []; // app.registerStaticLayer(), sorted by z (stable): drawn inside the cached static map
+  const villages = createVillageLayer();
   const events = createEmitter();
   const panelEl = document.getElementById("city-panel");
   // The extension API object; filled in under "extension API" below, before anything can run against it.
@@ -128,8 +130,10 @@ async function main() {
     }
     return `${l.id}:${vis}:${sig}`;
   }).join(";");
+  const villageZoom = () => cam.scale * w.grid.R >= VILLAGE_MIN_RPX;
   const cacheKey = () =>
     `${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
+    `|v${villageZoom() && villages.ready() ? 1 : 0}` +
     `|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
 
@@ -150,9 +154,14 @@ async function main() {
       cache.cv.width = W;
       cache.cv.height = H;
     }
+    if (s * w.grid.R >= VILLAGE_MIN_RPX) {
+      villages.ensureLoaded(() => { cache.key = ""; requestDraw(); });
+    }
     const hitsOut = {};
     drawStatic(cctx, vp, w, {
-      lens: state.lens, lensBlend: state.lensBlend, showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits: hitsOut,
+      lens: state.lens, lensBlend: state.lensBlend, campMode: state.campMode, alliance: state.alliance,
+      rawElection, villages,
+      showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits: hitsOut,
       layers: staticLayers, app,
     });
     cache.hits = { resources: hitsOut.resources || [] };
@@ -1054,7 +1063,15 @@ async function main() {
     }
     if (city) showCityTooltip(mx, my, city);
     else if (tip != null && tip !== "") showHtmlTooltip(mx, my, tip);
-    else if (cell >= 0) showCellTooltip(mx, my, w, cell, state.lens, state.showResources);
+    else if (villageZoom() && villages.ready()) {
+      const [wx, wy] = cam.screenToWorld(mx, my);
+      const v = villages.hit(wx, wy);
+      if (v) showHtmlTooltip(mx, my, villages.tooltipHtml(v, {
+        viewElection: election, rawElection, campMode: state.campMode, alliance: state.alliance,
+      }));
+      else if (cell >= 0) showCellTooltip(mx, my, w, cell, state.lens, state.showResources);
+      else hideTooltip();
+    } else if (cell >= 0) showCellTooltip(mx, my, w, cell, state.lens, state.showResources);
     else hideTooltip();
     if (events.has("hover")) emitHover(cell, city || w.cityByCell.get(cell) || null, hitResource(mx, my), mx, my, lh);
   }
