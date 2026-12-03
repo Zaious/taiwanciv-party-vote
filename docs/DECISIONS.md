@@ -147,4 +147,4 @@
     - `web/og-image.png` 改由網站自己的分享圖卡產生（`app/share.js` 的 `composeImage`，首頁視角、1600×840），再縮為 1200×630 並轉 RGB（651,953 位元組），往後改圖卡設計時可照同法重產。
     - 經維護者放行，新增 `.pushguard-allow` 豁免 `docs/DATA_CONTRACTS.md`：上游資料格式規格，檔名含 contract 被誤判為合約檔，原本每次整棵樹推送都要人工放行。只豁免檔名規則，gitleaks 密鑰掃描照常；以整棵樹首次推送模式試跑，push-guard 回 exit 0。
     - 中選會 12/4 當選人公告：2026-12-04 凌晨查詢時尚未發布，`all.zip` 仍為 11/28 16:59 GMT 版（與本地相同），待公告後重抓。
-49. **授權維持 MIT（2026-12-04，維護者裁定）**：評估改為 Apache 2.0 後決定維持 MIT。理由：上游 Karpathy usaciv、i-am-alvin/taiwanciv 與引用的 twciv 文字皆為 MIT，維持一致最單純；Apache 2.0 的專利條款對資料視覺化網站幾乎無實益，卻要加 NOTICE、標註修改並改寫各處授權說明。`LICENSE` 內容不變（目前只有 Andrej Karpathy 的著作權行）。
+49. **授權維持 MIT（2026-12-04，維護者裁定）**：評估改為 Apache 2.0 後決定維持 MIT。理由：上游 Karpathy usaciv、i-am-alvin/taiwanciv 與引用的 twciv 文字皆為 MIT，維持一致最單純；Apache 2.0 的專利條款對資料視覺化網站幾乎無實益，卻要加 NOTICE、標註修改並改寫各處授權說明。`LICENSE` 保留 Andrej Karpathy 的著作權行，並依維護者指示補上「Copyright (c) 2026 Zaious」。
