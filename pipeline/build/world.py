@@ -394,6 +394,7 @@ def build() -> None:
         (0.6 * HEX_RADIUS_KM * math.cos(math.radians(60 * k - 30)), 0.6 * HEX_RADIUS_KM * math.sin(math.radians(60 * k - 30)))
         for k in range(6)
     ]
+    offshore_state_ids = {idx for idx, s in enumerate(states) if s["fips"] in {"10016", "09020", "09007"}}
     owner = [WATER] * grid.size
     water = [OCEAN] * grid.size
     for i in range(grid.size):
@@ -409,12 +410,14 @@ def build() -> None:
             else:
                 kinds.append("sea")
         land = [k for k in kinds if not isinstance(k, str)]
+        us_land = [k for k in land if k >= 0]
+        is_offshore = bool(us_land) and all(k in offshore_state_ids for k in us_land)
         m_all, _ = mean_std(stats_all[i])
         # Tidal bays (Chesapeake, Mobile, Biscayne, Puget Sound) are narrower than half a hex; keep them
         # water when the centre is sea and the hex is mostly at or below sea level in ETOPO1.
         tidal = kinds[0] == "sea" and m_all is not None and (m_all <= 0 or sea_share(i) >= TIDAL_SEA_SHARE)
-        if len(land) * 2 > len(kinds) and not tidal:
-            us = [k for k in land if k >= 0]
+        if (is_offshore and len(us_land) >= 2) or (len(land) * 2 > len(kinds) and not tidal):
+            us = us_land
             n_foreign = len(land) - len(us)
             if len(us) > n_foreign or (len(us) == n_foreign and kinds[0] != FOREIGN):
                 owner[i] = majority(us, kinds[0])
