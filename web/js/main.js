@@ -1,5 +1,5 @@
 import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, updateStateElectionColors, stateIndex } from "./world.js";
+import { prepareWorld, applyLens, updateStateElectionColors, updateCouncilDistrictBorders, stateIndex } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
@@ -60,22 +60,28 @@ const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
 async function main() {
-  const [world, cities, nation, lenses, sources, resources, statesData, rawElection] = await Promise.all([
+  const [world, cities, nation, lenses, sources, resources, statesData, initialRawElection, yearsIndex] = await Promise.all([
     loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
     loadJSON("lenses", true), loadJSON("sources", true), Promise.resolve(null), loadJSON("states", true),
-    loadJSON("election", true),
+    loadJSON("election", true), loadJSON("election_years", true),
   ]);
-  const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
+  let lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
+  let rawElection = initialRawElection;
+  const availableYears = (yearsIndex?.years || []).map((y) => y.year);
+  const defaultYear = yearsIndex?.default_year || rawElection?.year || 2026;
+  const yearCache = new Map();
+  if (rawElection) yearCache.set(defaultYear, { rawElection, lensFile });
   const states = Array.isArray(statesData) ? statesData : null;
   let election = resolveElection(rawElection, { campMode: false, alliance: [], states });
   const w = prepareWorld(world, cities, { resources, election });
   const state = {
-    cities, lens: null, band: null, lensBlend: true, compare: false, showBubbles: false, campMode: false, alliance: [],
+    cities, year: defaultYear, lens: null, band: null, lensBlend: true, compare: false, compareMode: "split",
+    showBubbles: false, campMode: false, alliance: [],
     hoverCell: -1, selectedCity: null, selectedState: null, selectedVillage: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
   };
-  const lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
+  let lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
   const cityById = new Map(cities.map((c) => [c.id, c]));
   const overlays = []; // app.registerOverlay(), sorted by z
   const staticLayers = []; // app.registerStaticLayer(), sorted by z (stable): drawn inside the cached static map
@@ -137,7 +143,7 @@ async function main() {
   }).join(";");
   const villageZoom = () => cam.scale * w.grid.R >= VILLAGE_MIN_RPX;
   const cacheKey = () =>
-    `${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.compare ? 1 : 0}|${state.showBubbles ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
+    `${state.year}|${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.compare ? 1 : 0}|${state.compareMode}|${state.showBubbles ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
     `|v${villageZoom() && villages.ready() ? 1 : 0}` +
     `|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
@@ -160,7 +166,7 @@ async function main() {
       cache.cv.height = H;
     }
     if (s * w.grid.R >= VILLAGE_MIN_RPX) {
-      villages.ensureLoaded(() => { cache.key = ""; requestDraw(); });
+      villages.ensureLoaded(() => { cache.key = ""; requestDraw(); }, state.year, rawElection?.prev_year || null);
     }
     const hitsOut = {};
     drawStatic(cctx, vp, w, {
@@ -173,7 +179,19 @@ async function main() {
     cache.vp = vp;
     cache.key = cacheKey();
     if (state.compare && rightCanvas) {
-      const rightLens = lensById.get("council_dist_winner") || lensById.get("council_winner") || null;
+      const prevYear = rawElection?.prev_year || null;
+      const prevBundle = state.compareMode === "prev" && prevYear ? yearCache.get(prevYear) : null;
+      let rightLens = lensById.get("council_dist_winner") || lensById.get("council_winner") || null;
+      let rightRawElection = rawElection;
+      let restoreStateColors = false;
+      if (prevBundle) {
+        rightRawElection = prevBundle.rawElection;
+        const prevResolved = resolveElection(rightRawElection, { campMode: state.campMode, alliance: state.alliance, states });
+        applyElectionToLenses(prevBundle.lensFile, rightRawElection, w, { campMode: state.campMode, alliance: state.alliance });
+        rightLens = prevBundle.lensFile.lenses.find((l) => l.id === "mayor_winner") || null;
+        updateStateElectionColors(w, prevResolved);
+        restoreStateColors = true;
+      }
       if (rightCache.cv.width !== W || rightCache.cv.height !== H) {
         rightCache.cv.width = W;
         rightCache.cv.height = H;
@@ -181,10 +199,11 @@ async function main() {
       applyLens(w, rightLens, null, state.lensBlend);
       drawStatic(rightCctx, vp, w, {
         lens: rightLens, lensBlend: state.lensBlend, campMode: state.campMode, alliance: state.alliance,
-        rawElection, villages,
+        rawElection: rightRawElection, villages: prevBundle ? null : villages,
         showResources: false, resourceFilter: null, selectedCity: null, hits: {},
         layers: staticLayers, app,
       });
+      if (restoreStateColors) updateStateElectionColors(w, election);
       applyLens(w, state.lens, state.band, state.lensBlend);
       rightCache.vp = vp;
     }
@@ -593,6 +612,46 @@ async function main() {
   if (blendBtn) blendBtn.onclick = () => setLensBlend(!state.lensBlend);
 
   const compareBtn = document.getElementById("btn-compare");
+  const cmpLeftLabel = document.getElementById("cmp-left-label");
+  const cmpRightLabel = document.getElementById("cmp-right-label");
+  const cmpModeBtn = document.getElementById("btn-cmp-mode");
+
+  function syncCompareLabels() {
+    const prevYear = rawElection?.prev_year || null;
+    if (state.compareMode === "prev" && !prevYear) state.compareMode = "split";
+    const isPrev = state.compareMode === "prev" && prevYear;
+    if (cmpLeftLabel) cmpLeftLabel.textContent = `左：${state.year} 縣市長最高票`;
+    if (cmpRightLabel) cmpRightLabel.textContent = isPrev ? `右：${prevYear} 縣市長最高票` : `右：${state.year} 議員選區版圖`;
+    if (cmpModeBtn) {
+      cmpModeBtn.hidden = !prevYear;
+      cmpModeBtn.textContent = isPrev ? "切換：市長 vs 議員" : `切換：跨屆（${state.year} vs ${prevYear}）`;
+    }
+  }
+
+  async function loadYearBundle(year) {
+    if (yearCache.has(year)) return yearCache.get(year);
+    const [re, lf] = await Promise.all([
+      loadJSON(`elections/${year}`, true),
+      loadJSON(`lenses/${year}`, true),
+    ]);
+    if (!re || !lf) return null;
+    const bundle = { rawElection: re, lensFile: lf };
+    yearCache.set(year, bundle);
+    return bundle;
+  }
+
+  async function setCompareMode(mode) {
+    const prevYear = rawElection?.prev_year || null;
+    const next = mode === "prev" && prevYear ? "prev" : "split";
+    state.compareMode = next;
+    if (next === "prev" && prevYear) await loadYearBundle(prevYear);
+    syncCompareLabels();
+    cache.key = "";
+    requestDraw();
+    url.schedule();
+  }
+  if (cmpModeBtn) cmpModeBtn.onclick = () => setCompareMode(state.compareMode === "prev" ? "split" : "prev");
+
   function setCompare(on) {
     const next = !!on;
     if (next === state.compare) return;
@@ -614,12 +673,69 @@ async function main() {
         syncBlendBtn();
       }
     }
+    if (next && state.compareMode === "prev" && rawElection?.prev_year) {
+      loadYearBundle(rawElection.prev_year).then(() => { cache.key = ""; requestDraw(); });
+    }
+    syncCompareLabels();
     resize();
     cache.key = "";
     requestDraw();
     url.schedule();
   }
   if (compareBtn) compareBtn.onclick = () => setCompare(!state.compare);
+
+  const yearBarEl = document.getElementById("year-bar");
+  let yearLoading = false;
+  function renderYearBar() {
+    if (!yearBarEl || availableYears.length < 2) return;
+    yearBarEl.hidden = false;
+    yearBarEl.innerHTML = availableYears
+      .map((y) => `<button type="button" class="year-btn${y === state.year ? " active" : ""}" data-year="${y}" aria-pressed="${y === state.year}"${yearLoading ? " disabled" : ""}>${y}</button>`)
+      .join("");
+  }
+  if (yearBarEl) {
+    yearBarEl.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-year]");
+      if (b && !yearLoading) setYear(Number(b.dataset.year));
+    });
+  }
+
+  async function setYear(year, { fromHash = false } = {}) {
+    const target = Number(year);
+    if (!availableYears.includes(target) || target === state.year) return;
+    yearLoading = true;
+    renderYearBar();
+    const bundle = await loadYearBundle(target);
+    yearLoading = false;
+    if (!bundle) {
+      renderYearBar();
+      toast(`無法載入 ${target} 年選舉資料`);
+      return;
+    }
+    const prevLensId = state.lens?.id || null;
+    state.year = target;
+    rawElection = bundle.rawElection;
+    lensFile = bundle.lensFile;
+    lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
+    // Filter active alliance to parties that existed in this election year.
+    const validPids = new Set((rawElection.parties || []).map((p) => p.id));
+    state.alliance = state.alliance.filter((pid) => validPids.has(pid));
+    if (state.alliance.length < 2) state.alliance = [];
+
+    updateCouncilDistrictBorders(w, rawElection);
+    dock.setLenses(lensFile);
+    const nextLens = prevLensId ? (lensById.get(prevLensId) || lensById.get("mayor_winner") || null) : null;
+    state.lens = nextLens;
+    state.band = null;
+    villages.setYear(target, () => { cache.key = ""; requestDraw(); }, rawElection?.prev_year || null);
+    if (state.compare && state.compareMode === "prev" && rawElection?.prev_year) {
+      await loadYearBundle(rawElection.prev_year);
+    }
+    syncCompareLabels();
+    renderYearBar();
+    setElectionView({ campMode: state.campMode, alliance: state.alliance });
+    if (!fromHash) url.schedule();
+  }
 
   const bubblesBtn = document.getElementById("btn-bubbles");
   function setBubbles(on) {
@@ -1555,6 +1671,17 @@ async function main() {
   window.__app = app;
 
   // --- go --------------------------------------------------------------------------------------------------------
+  url.register("year", {
+    get: () => (state.year !== defaultYear ? String(state.year) : null),
+    set: (v) => {
+      const y = Number(v);
+      if (availableYears.includes(y) && y !== state.year) setYear(y, { fromHash: true });
+    },
+  });
+  url.register("cmp", {
+    get: () => (state.compare && state.compareMode === "prev" ? "prev" : null),
+    set: (v) => { if (v === "prev") setCompareMode("prev"); },
+  });
   url.register("solid", {
     get: () => (state.lensBlend ? null : "1"),
     set: (v) => setLensBlend(v !== "1"),
@@ -1576,6 +1703,8 @@ async function main() {
     set: (v) => setElectionView({ alliance: v ? v.split(",").filter(Boolean) : [] }),
   });
   renderTopbar(nation);
+  renderYearBar();
+  syncCompareLabels();
   syncElectionStrip();
   applyElectionToLenses(lensFile, rawElection, w, { campMode: state.campMode, alliance: state.alliance });
   resize();

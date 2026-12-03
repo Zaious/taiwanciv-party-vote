@@ -13,6 +13,7 @@
 - **中選會資料來源 `pipeline/sources/cec_2026.py` 已完成**（2026-12-02）：整合 `all.zip`、`tree-compiled.2026-local.min.json` 與 243 頁結果 HTML，以中選會網頁為基準自動校對（修正臺北市第 929 所 353 票差異），產出 `data/interim/cec_2026.json`（22 縣市長、918 議員、18,248 投開票所）。待 12/4 公告後重抓確認。
 - **資料已重建（2026-12-02）**：`cities`、`states` builder 已瘦身（只保留身分、位置、人口、`footprint`、`label`），已刪除 `dgbas_labor`、`ics_census`、`mof_county_income`、`yields.py`、`osm_tw_power` 與 `scripts/strip_socioeconomic.py`，並透過管線完整重建 `web/data/`（world、cities、states、nation、infrastructure、sources）。
 - **測試與驗證已清理**：刪除 `tests_us/`，`pipeline check` 與 `unittest`（64 項）全數通過。
+- **2014–2026 四屆九合一時間軸已完成（2026-12-03）**：`cec_history.py` 解析中選會官方 `votedata.zip`（2014／2018／2022 含嘉義市重行選舉），`election.py` 按年份分檔產出（`elections/{year}.json`、`lenses/{year}.json`、`villages/{year}.json`）並附跨屆消長（Swing）濾鏡；前端上方列支援 `2014 · 2018 · 2022 · 2026` 即時切換（`#year=`）、依當年重算議員選區虛線分界、以及「同屆市長 vs 議員／跨屆本屆 vs 上屆」左右對照。
 - **金門／馬祖 1:1 原比例跳接已完成（2026-12-03）**：`MapProjection` 支援 `insets`，地圖收緊至本島＋澎湖（`89×139`、零福建沿岸），連江與金門（含烏坵）原比例置於西北方外海並加虛線示意框，同步修好桌機各解析度進場視角。
 - **百科與說明已完成（2026-12-03）**：改寫 `web/js/ui/pedia.js`、`help.js`、`share.js` 與 `index.html` 摘要，清除殘留社經文案，補齊方法論、分裂投票區位推論限制、SNTV 提名不足提醒與中選會資料來源說明。
 - **進階投票視覺化已完成（2026-12-03）**：

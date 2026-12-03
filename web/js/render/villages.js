@@ -55,32 +55,79 @@ function buildCampMayorMap(rawElection) {
 }
 
 export function createVillageLayer() {
-  let geom = null;       // data/villages.json
-  let ev = null;         // data/election_villages.json
+  let geom = null;       // data/villages.json (shared across all years)
+  let activeYear = 2026;
+  let ev = null;         // active year's villages/{year}.json
+  let prevEv = null;     // previous year's villages/{prevYear}.json (for swing)
+  const evCache = new Map(); // year -> Promise | parsed json
   let multiByVill = null; // Map(villCode -> multi_village_station record)
-  let loading = null;
+  let geomPromise = null;
   let failed = false;
 
-  function ensureLoaded(onReady) {
-    if (geom && ev) return true;
-    if (failed || loading) return false;
-    loading = Promise.all([
-      fetch("data/villages.json").then((r) => (r.ok ? r.json() : null)),
-      fetch("data/election_villages.json").then((r) => (r.ok ? r.json() : null)),
-    ]).then(([g, e]) => {
-      if (!g || !e) { failed = true; return; }
-      geom = g;
-      ev = e;
-      multiByVill = new Map();
-      for (const st of e.multi_village_stations || []) {
-        for (const vc of st.villages || []) multiByVill.set(vc, st);
-      }
+  function fetchYearEv(year) {
+    if (evCache.has(year)) return Promise.resolve(evCache.get(year));
+    const url = `data/villages/${year}.json`;
+    const p = fetch(url)
+      .then((r) => (r.ok ? r.json() : (year === 2026 ? fetch("data/election_villages.json").then((r2) => (r2.ok ? r2.json() : null)) : null)))
+      .then((data) => {
+        if (data) evCache.set(year, data);
+        else evCache.delete(year);
+        return data;
+      })
+      .catch(() => { evCache.delete(year); return null; });
+    evCache.set(year, p);
+    return p;
+  }
+
+  function applyEv(data) {
+    ev = data;
+    multiByVill = new Map();
+    for (const st of data?.multi_village_stations || []) {
+      for (const vc of st.villages || []) multiByVill.set(vc, st);
+    }
+  }
+
+  function ensureLoaded(onReady, year = activeYear, prevYear = null) {
+    activeYear = year;
+    const needGeom = !geom && !geomPromise;
+    if (needGeom) {
+      geomPromise = fetch("data/villages.json")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((g) => { if (g) geom = g; else failed = true; return g; })
+        .catch((err) => { console.warn("villages geom load failed:", err); failed = true; return null; });
+    }
+    const cachedCur = evCache.get(year);
+    const curReady = cachedCur && typeof cachedCur.then !== "function";
+    const cachedPrev = prevYear ? evCache.get(prevYear) : null;
+    const prevReady = !prevYear || (cachedPrev && typeof cachedPrev.then !== "function");
+    if (geom && curReady && prevReady) {
+      if (ev !== cachedCur) applyEv(cachedCur);
+      prevEv = prevYear ? cachedPrev : null;
+      return true;
+    }
+    if (failed) return false;
+    Promise.all([
+      geom ? Promise.resolve(geom) : geomPromise,
+      fetchYearEv(year),
+      prevYear ? fetchYearEv(prevYear) : Promise.resolve(null),
+    ]).then(([g, cur, prv]) => {
+      if (!g || !cur) return;
+      if (activeYear !== year) return;
+      applyEv(cur);
+      prevEv = prv || null;
       onReady?.();
-    }).catch((err) => {
-      console.warn("villages layer load failed:", err);
-      failed = true;
     });
     return false;
+  }
+
+  function setYear(year, onReady, prevYear = null) {
+    activeYear = year;
+    const cachedCur = evCache.get(year);
+    const curReady = cachedCur && typeof cachedCur.then !== "function";
+    if (curReady) applyEv(cachedCur);
+    const cachedPrev = prevYear ? evCache.get(prevYear) : null;
+    prevEv = (cachedPrev && typeof cachedPrev.then !== "function") ? cachedPrev : null;
+    if (geom) ensureLoaded(onReady, year, prevYear);
   }
 
   function ready() {
@@ -170,6 +217,26 @@ export function createVillageLayer() {
       const mMap = new Map(foldCounts(m.by_party, { county: v.c, isMayor: true, campMode, allySet, campMayorMap }));
       const cMap = new Map(foldCounts(c.by_party, { county: v.c, isMayor: false, campMode, allySet, campMayorMap }));
       const diffPp = (((mMap.get(key) || 0) / m.valid) - ((cMap.get(key) || 0) / c.valid)) * 100;
+      return css(rampColor(stops, scaleFn(diffPp)));
+    }
+    if (id === "swing_mayor_flip" || id === "swing_kmt" || id === "swing_dpp") {
+      const m = rec.m;
+      const pm = prevEv?.villages?.[v.id]?.m;
+      if (!m || !pm || !m.valid || !pm.valid) return NO_DATA_FILL;
+      if (id === "swing_mayor_flip") {
+        const curW = Object.entries(m.by_party || {}).sort((a, b) => b[1] - a[1])[0]?.[0];
+        const prevW = Object.entries(pm.by_party || {}).sort((a, b) => b[1] - a[1])[0]?.[0];
+        if (!curW || !prevW) return NO_DATA_FILL;
+        const cats = lens.categories || [];
+        let cat = 4;
+        if (prevW === "kmt" && curW === "dpp") cat = 0;
+        else if (prevW === "dpp" && curW === "kmt") cat = 1;
+        else if (prevW === "kmt" && curW === "kmt") cat = 2;
+        else if (prevW === "dpp" && curW === "dpp") cat = 3;
+        return cats[cat]?.color || "#c084fc";
+      }
+      const pid = id === "swing_kmt" ? "kmt" : "dpp";
+      const diffPp = ((m.by_party?.[pid] || 0) / m.valid - (pm.by_party?.[pid] || 0) / pm.valid) * 100;
       return css(rampColor(stops, scaleFn(diffPp)));
     }
     return NO_DATA_FILL;
@@ -370,7 +437,7 @@ export function createVillageLayer() {
         <table class="el-table"><thead><tr><th>政黨</th><th class="num">縣市長</th><th class="num">議員</th></tr></thead><tbody>${rows}</tbody></table>
       </section>`;
     } else {
-      bodyHtml = `<section class="cp-sec"><p class="muted">此 2021 圖資村里代碼（<code>${esc(v.id)}</code>）在 2026 中選會名冊中無對應（可能於 2021–2026 年間裁併或改碼），不估算補值。</p></section>`;
+      bodyHtml = `<section class="cp-sec"><p class="muted">此 2021 圖資村里代碼（<code>${esc(v.id)}</code>）在 ${activeYear} 中選會名冊中無對應（可能於該屆與 2021 年間裁併或改碼），不估算補值。</p></section>`;
     }
 
     panelEl.innerHTML = `
@@ -389,5 +456,5 @@ export function createVillageLayer() {
     if (backBtn) backBtn.onclick = () => onCounty?.();
   }
 
-  return { ensureLoaded, ready, draw, hit, tooltipHtml, openPanel };
+  return { ensureLoaded, setYear, ready, draw, hit, tooltipHtml, openPanel };
 }

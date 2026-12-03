@@ -315,9 +315,10 @@ export function councilHtml(election, code) {
 export function electionSections(election, code) {
   if (!election || !code) return [];
   const tag = election._mode?.campMode ? "（陣營版）" : "（嚴格版）";
+  const yr = election.year || 2026;
   return [
-    { title: `2026 縣市長選舉${tag}`, html: mayorHtml(election, code) },
-    { title: `2026 縣市議員選舉${tag}`, html: councilHtml(election, code) },
+    { title: `${yr} 縣市長選舉${tag}`, html: mayorHtml(election, code) },
+    { title: `${yr} 縣市議員選舉${tag}`, html: councilHtml(election, code) },
   ];
 }
 
@@ -381,8 +382,9 @@ export function openElectionReport(election, rawElection, w, {
       <td class="num">${pct(win.share)}</td><td class="num">${margin == null ? "同額" : `+${margin.toFixed(1)}`}</td></tr>`;
   }).join("");
 
+  const yr = election.year || 2026;
   el.innerHTML = `
-    <div class="er-head"><h2>🗳️ 2026 地方選舉 · 政黨版圖</h2>
+    <div class="er-head"><h2>🗳️ ${yr} 地方選舉 · 政黨版圖</h2>
       <button class="icon-btn er-close" aria-label="關閉">✕</button></div>
     <div class="er-controls">
       <div class="er-ctrl-row">
@@ -479,7 +481,7 @@ export function openConsensusModal(rawElection, { onClose } = {}) {
     <section class="cons-sec">
       <h3>怎麼新增、修改或提出異議？</h3>
       <ol class="cons-steps">
-        <li>編輯 GitHub 上的 <a href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><code>consensus/camps_2026.yaml</code></a> 並發起 <a href="${esc(prUrl)}" target="_blank" rel="noopener noreferrer">Pull Request</a>。</li>
+        <li>編輯 GitHub 上的 <a href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><code>${esc(cons.file || "consensus/camps_2026.yaml")}</code></a> 並發起 <a href="${esc(prUrl)}" target="_blank" rel="noopener noreferrer">Pull Request</a>（證據須為該屆投票日以前之公開資料）。</li>
         <li>每一筆都必須填寫：候選人 <code>id</code>（中選會識別碼）、<code>camp</code>（單一政黨名稱）、<code>reason</code>（一兩句判斷理由），以及至少一筆可公開點開的新聞或官方連結（<code>evidence</code>）。</li>
         <li>若對現有條目有不同看法，請提 PR 把觀點與反證追加進該筆的 <code>dissent</code> 陣列（異議紀錄不會被刪除），並在討論達成共識前將狀態標為「爭議」。</li>
       </ol>

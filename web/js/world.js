@@ -132,6 +132,37 @@ export function prepareWorld(world, cities, extras = {}) {
   return prepared;
 }
 
+export function updateCouncilDistrictBorders(w, election) {
+  const { grid, raw } = w;
+  const owner = raw.owner;
+  const countiesRaw = raw.counties || [];
+  const countyArr = raw.county || [];
+  const cdMap = election?.council_districts || null;
+  const lines = [];
+  if (cdMap) {
+    const n = grid.size;
+    const distOfCell = Array.from({ length: n }, (_, i) => {
+      const ci = countyArr[i];
+      return ci >= 0 && countiesRaw[ci] ? cdMap[countiesRaw[ci].geoid] || null : null;
+    });
+    for (let i = 0; i < n; i++) {
+      const o = owner[i];
+      if (o < 0) continue;
+      const cx = grid.cx(i), cy = grid.cy(i);
+      for (let d = 0; d < 6; d++) {
+        const j = grid.neighbour(i, d);
+        if (j <= i || owner[j] !== o) continue;
+        if (distOfCell[i] && distOfCell[j] && distOfCell[i] !== distOfCell[j]) {
+          const [ax, ay] = grid.corners[d];
+          const [bx, by] = grid.corners[(d + 1) % 6];
+          lines.push(cx + ax, cy + ay, cx + bx, cy + by);
+        }
+      }
+    }
+  }
+  w.councilLines = lines;
+}
+
 export const isCapital = (city) => !!city.capital; // cities.json marks the national capital
 
 // --- tile colours ---------------------------------------------------------------------------------------------

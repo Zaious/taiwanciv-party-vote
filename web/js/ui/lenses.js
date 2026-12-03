@@ -83,8 +83,9 @@ const saveRecent = (ids) => {
  * opts: {lenses (lenses.json), sources (sources.json list), w (prepared world), onPick(lens|null), onBand(band|null)}
  */
 export function initLensDock(opts) {
-  const { lenses: lensFile, w } = opts;
-  const lenses = lensFile?.lenses || [];
+  let lensFile = opts.lenses;
+  const { w } = opts;
+  let lenses = lensFile?.lenses || [];
   const sources = opts.sources || [];
   const byId = new Map(lenses.map((l) => [l.id, l]));
   const quick = document.getElementById("lens-quick");
@@ -468,6 +469,18 @@ export function initLensDock(opts) {
       recent = [id, ...recent].slice(0, 3);
       saveRecent(recent);
       renderQuick();
+    },
+    setLenses(nextLensFile) {
+      lensFile = nextLensFile || { vintage: "", groups: [], lenses: [] };
+      lenses = lensFile.lenses || [];
+      byId.clear();
+      for (const l of lenses) byId.set(l.id, l);
+      recent = recent.filter((id) => byId.has(id));
+      for (const id of DEFAULT_RECENT) if (recent.length < 3 && byId.has(id) && !recent.includes(id)) recent.push(id);
+      renderQuick();
+      if (!picker.hidden) renderPicker();
+      renderLegend();
+      showBand();
     },
     openPicker,
     closePicker,
