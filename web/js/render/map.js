@@ -213,6 +213,58 @@ function getTownCentroids(w) {
   return map;
 }
 
+function drawInsetFrames(ctx, vp, w) {
+  const insets = w.raw.projection?.insets;
+  if (!Array.isArray(insets) || !insets.length) return;
+  const { s, x0, y0, x1, y1 } = vp;
+  ctx.save();
+  for (const ins of insets) {
+    const box = ins.dst_box;
+    if (!Array.isArray(box) || box.length !== 4) continue;
+    const [bx0, by0, bx1, by1] = box;
+    if (bx1 < x0 || bx0 > x1 || by1 < y0 || by0 > y1) continue;
+    const sx = (bx0 - x0) * s;
+    const sy = (by0 - y0) * s;
+    const sw = (bx1 - bx0) * s;
+    const sh = (by1 - by0) * s;
+    if (sw < 16 || sh < 16) continue;
+    const isMain = ins.frame !== false;
+
+    // Subtle ocean-tint panel + dashed gold-parchment cartographic frame.
+    const r = isMain ? 6 : 4;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(sx, sy, sw, sh, r);
+    else ctx.rect(sx, sy, sw, sh);
+    if (isMain) {
+      ctx.fillStyle = "rgba(8, 22, 38, 0.18)";
+      ctx.fill();
+    }
+    ctx.setLineDash(isMain ? [6, 5] : [4, 4]);
+    ctx.lineWidth = isMain ? 1.4 : 1;
+    ctx.strokeStyle = isMain ? "rgba(236, 208, 142, 0.72)" : "rgba(236, 208, 142, 0.45)";
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Inset caption inside top-left corner.
+    const label = ins.label || "";
+    if (label && (isMain ? sw >= 70 : sw >= 34)) {
+      const fs = isMain ? Math.max(10, Math.min(13, sw * 0.055)) : Math.max(9, Math.min(11, sw * 0.14));
+      ctx.font = `600 ${fs.toFixed(1)}px ${SANS}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const tx = sx + (isMain ? 8 : 5);
+      const ty = sy + (isMain ? 6 : 4);
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "rgba(10, 20, 32, 0.88)";
+      ctx.strokeText(label, tx, ty);
+      ctx.fillStyle = isMain ? "#ecd08e" : "rgba(236, 208, 142, 0.85)";
+      ctx.fillText(label, tx, ty);
+    }
+  }
+  ctx.restore();
+}
+
 function drawVoteBubbles(ctx, vp, w, opts) {
   if (!opts.showBubbles || !opts.rawElection?.townships) return;
   const centroids = getTownCentroids(w);
@@ -422,6 +474,7 @@ export function drawStatic(ctx, vp, w, opts) {
   lap("resources");
   upTo(Z.LABELS);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawInsetFrames(ctx, vp, w);
   if (opts.labels !== false) drawStateLabels(ctx, vp, w, Rpx);
   lap("labels");
   upTo(Infinity);

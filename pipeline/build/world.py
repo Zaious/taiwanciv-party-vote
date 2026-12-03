@@ -264,28 +264,78 @@ def build() -> None:
     states = sorted(bounds["states"], key=lambda s: s["fips"])
     counties = sorted(bounds["counties"], key=lambda c: c["geoid"])
 
-    # Projection: fit Taiwan, Penghu, Kinmen and Matsu with a margin.
+    # Projection: fit Taiwan main island + Penghu tightly with a margin, and place
+    # Matsu (09007) & Kinmen (09020, incl. Wuqiu) in 1:1 inset boxes in the empty NW sea.
+    INSET_FIPS = {"09007", "09020"}
     probe = MapProjection(0, 0, 0)
     xs, ys = [], []
     for s in states:
+        if s["fips"] in INSET_FIPS:
+            continue
         for ring in s["rings"]:
             for lon, lat in ring:
                 x, y = probe._albers(lon, lat)
                 xs.append(x)
                 ys.append(y)
-    proj = MapProjection(min(xs), max(ys), MARGIN_KM)
-    width = max(xs) - min(xs) + 2 * MARGIN_KM
-    height = max(ys) - min(ys) + 2 * MARGIN_KM
+    min_x, max_x = min(xs), max(xs)
+    min_y, max_y = min(ys), max(ys)
+    base_proj = MapProjection(min_x, max_y, MARGIN_KM)
+
+    def _inset_shift(src_lonlat: list[float], target_cx: float, target_cy: float, fips_filter: set[str]) -> tuple[float, float]:
+        lon0, lat0, lon1, lat1 = src_lonlat
+        rxs, rys = [], []
+        for s in states:
+            if s["fips"] not in fips_filter:
+                continue
+            for ring in s["rings"]:
+                for lon, lat in ring:
+                    if lon0 <= lon <= lon1 and lat0 <= lat <= lat1:
+                        rx, ry = base_proj.raw(lon, lat)
+                        rxs.append(rx)
+                        rys.append(ry)
+        cx = (min(rxs) + max(rxs)) / 2
+        cy = (min(rys) + max(rys)) / 2
+        return round(target_cx - cx, 1), round(target_cy - cy, 1)
+
+    # Stacked NW sea inset boxes (Matsu on top, Kinmen below; Wuqiu tucked in Kinmen's upper-right).
+    # List Wuqiu BEFORE Kinmen so inset_for_xy matches Wuqiu's nested sub-box first.
+    matsu_src = [119.80, 25.85, 120.65, 26.50]
+    wuqiu_src = [119.35, 24.90, 119.60, 25.08]
+    kinmen_src = [118.05, 24.10, 118.65, 24.65]
+    matsu_dx, matsu_dy = _inset_shift(matsu_src, 620.0, 560.0, {"09007"})
+    wuqiu_dx, wuqiu_dy = _inset_shift(wuqiu_src, 945.0, 1140.0, {"09020"})
+    kinmen_dx, kinmen_dy = _inset_shift(kinmen_src, 520.0, 1270.0, {"09020"})
+    insets = [
+        {
+            "id": "matsu", "fips": "09007", "label": "連江縣（位置示意）",
+            "src_lonlat": matsu_src, "dx": matsu_dx, "dy": matsu_dy,
+            "dst_box": [160.0, 160.0, 1080.0, 920.0], "frame": True,
+        },
+        {
+            "id": "wuqiu", "fips": "09020", "label": "烏坵（金門縣）",
+            "src_lonlat": wuqiu_src, "dx": wuqiu_dx, "dy": wuqiu_dy,
+            "dst_box": [870.0, 1065.0, 1040.0, 1215.0], "frame": False,
+        },
+        {
+            "id": "kinmen", "fips": "09020", "label": "金門縣（位置示意）",
+            "src_lonlat": kinmen_src, "dx": kinmen_dx, "dy": kinmen_dy,
+            "dst_box": [160.0, 1000.0, 1080.0, 1640.0], "frame": True,
+        },
+    ]
+    proj = MapProjection(min_x, max_y, MARGIN_KM, insets=insets)
+    width = max_x - min_x + 2 * MARGIN_KM
+    height = max_y - min_y + 2 * MARGIN_KM
     grid = HexGrid.covering(width, height, HEX_RADIUS_KM)
     print(f"    grid {grid.cols}×{grid.rows} = {grid.size} hexes of {HEX_KM:g} km ({HEX_RADIUS_KM:g} map units)")
 
-    def shape(rings):
-        return Shape([[proj(lon, lat) for lon, lat in r] for r in rings])
+    def shape(rings, raw=False):
+        fn = proj.raw if raw else proj
+        return Shape([[fn(lon, lat) for lon, lat in r] for r in rings])
 
     state_idx = ShapeIndex([shape(s["rings"]) for s in states])
     county_idx = ShapeIndex([shape(c["rings"]) for c in counties], cell_km=60)
-    foreign_idx = ShapeIndex([shape(c["rings"]) for c in ne["countries"] if c.get("name") not in FOREIGN_SKIP], cell_km=200)
-    lake_idx = ShapeIndex([shape(l["rings"]) for l in ne["lakes"]])
+    foreign_idx = ShapeIndex([shape(c["rings"], raw=True) for c in ne["countries"] if c.get("name") not in FOREIGN_SKIP], cell_km=200)
+    lake_idx = ShapeIndex([shape(l["rings"], raw=True) for l in ne["lakes"]])
 
     # --- elevation statistics per hex (land samples and all samples) -----------------------------
     stats_all = [[0, 0.0, 0.0] for _ in range(grid.size)]
@@ -301,7 +351,19 @@ def build() -> None:
                     yield lat, srtm["lon0"] + c * srtm["dlon"], alt
 
     for lat, lon, alt in srtm_points():
-        i = grid.cell_at(*proj(lon, lat))
+        ins = proj.inset_for_lonlat(lon, lat)
+        if ins is not None:
+            mx, my = proj.raw(lon, lat)
+            mx += ins["dx"]
+            my += ins["dy"]
+            x0, y0, x1, y1 = ins["dst_box"]
+            if not (x0 <= mx <= x1 and y0 <= my <= y1):
+                continue
+        else:
+            mx, my = proj.raw(lon, lat)
+            if proj.inset_for_xy(mx, my) is not None:
+                continue  # never let Taiwan Strait sea samples overwrite inset terrain
+        i = grid.cell_at(mx, my)
         if i < 0:
             continue
         if alt < 0:
@@ -336,6 +398,7 @@ def build() -> None:
     water = [OCEAN] * grid.size
     for i in range(grid.size):
         cx, cy = grid.center(*grid.col_row(i))
+        in_inset = proj.inset_for_xy(cx, cy) is not None
         kinds = []
         for dx, dy in offsets:
             x, y = cx + dx, cy + dy
@@ -343,8 +406,6 @@ def build() -> None:
                 kinds.append("lake")
             elif (s := state_idx.locate(x, y)) >= 0:
                 kinds.append(s)
-            elif foreign_idx.locate(x, y) >= 0:
-                kinds.append(FOREIGN)
             else:
                 kinds.append("sea")
         land = [k for k in kinds if not isinstance(k, str)]
@@ -491,7 +552,7 @@ def build() -> None:
     for r in ne["rivers"] + tw_rivers:
         if r["rank"] > 8:
             continue
-        line = [proj(lon, lat) for lon, lat in r["line"]]
+        line = [proj.raw(lon, lat) for lon, lat in r["line"]]
         if (r.get("featurecla") or "").startswith("Lake Centerline"):
             parts = [run for p in clip_polyline(line, width, height) for run in land_runs(p, on_land)]
         else:

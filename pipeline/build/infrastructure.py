@@ -223,10 +223,11 @@ def route_links(grid, proj, owner, lines) -> set[tuple[int, int]]:
     """Hex links of one route: its lines, longest first, each snapped onto the hexes the earlier ones use."""
     links: set[tuple[int, int]] = set()
     used: set[int] = set()
-    projected = sorted(([proj(lon, lat) for lon, lat in line] for line in lines), key=_length, reverse=True)
+    projected = sorted(([proj.raw(lon, lat) for lon, lat in line] for line in lines), key=_length, reverse=True)
+    keep_main = (lambda x, y: proj.inset_for_xy(x, y) is None) if proj.insets else None
     for pts in projected:
         cells: set[int] = set()
-        for run in sample_cells(grid, pts):
+        for run in sample_cells(grid, pts, keep=keep_main):
             run = snap(grid, run, used)
             if len(run) < 2:
                 continue

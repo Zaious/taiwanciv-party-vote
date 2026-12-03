@@ -103,22 +103,56 @@ class ScaledAlbers:
 
 @dataclass
 class MapProjection:
-    """lon/lat → map units (origin top-left, y down). `scale` = map units per real km."""
+    """lon/lat → map units (origin top-left, y down). `scale` = map units per real km.
+
+    Optional `insets`: list of dicts moving remote archipelagos (e.g. Kinmen, Matsu) into
+    inset boxes at 1:1 scale:
+      {"id": str, "label": str, "src_lonlat": [lon0, lat0, lon1, lat1],
+       "dx": float, "dy": float, "dst_box": [x0, y0, x1, y1], "frame": bool}
+    """
 
     min_x: float
     max_y: float
     margin: float
     scale: float = SCALE
+    insets: list[dict] | None = None
 
     def __post_init__(self):
         self._albers = ScaledAlbers(self.scale)
+        self.insets = list(self.insets) if self.insets else []
 
-    def __call__(self, lon: float, lat: float) -> tuple[float, float]:
+    def raw(self, lon: float, lat: float) -> tuple[float, float]:
+        """Project without inset translation."""
         x, y = self._albers(lon, lat)
         return x - self.min_x + self.margin, self.max_y - y + self.margin
 
+    def inset_for_lonlat(self, lon: float, lat: float) -> dict | None:
+        for ins in self.insets:
+            lon0, lat0, lon1, lat1 = ins["src_lonlat"]
+            if lon0 <= lon <= lon1 and lat0 <= lat <= lat1:
+                return ins
+        return None
+
+    def inset_for_xy(self, x: float, y: float) -> dict | None:
+        for ins in self.insets:
+            x0, y0, x1, y1 = ins["dst_box"]
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return ins
+        return None
+
+    def __call__(self, lon: float, lat: float) -> tuple[float, float]:
+        x, y = self.raw(lon, lat)
+        ins = self.inset_for_lonlat(lon, lat)
+        if ins is not None:
+            return x + ins["dx"], y + ins["dy"]
+        return x, y
+
     def inverse(self, x: float, y: float) -> tuple[float, float]:
         """map units → (lon, lat)."""
+        ins = self.inset_for_xy(x, y)
+        if ins is not None:
+            x -= ins["dx"]
+            y -= ins["dy"]
         return self._albers.inverse(x + self.min_x - self.margin, self.max_y + self.margin - y)
 
     def km(self, units: float) -> float:
@@ -126,7 +160,10 @@ class MapProjection:
         return units / self.scale
 
     def to_dict(self) -> dict:
-        return {"min_x": self.min_x, "max_y": self.max_y, "margin": self.margin, "scale": self.scale}
+        d = {"min_x": self.min_x, "max_y": self.max_y, "margin": self.margin, "scale": self.scale}
+        if self.insets:
+            d["insets"] = self.insets
+        return d
 
 
 def ring_contains(ring: list[tuple[float, float]], x: float, y: float) -> bool:

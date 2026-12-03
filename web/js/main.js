@@ -374,17 +374,17 @@ async function main() {
     cam.minScale = Math.max(1e-4, contain);
   }
   // Centre and scale of the home view.
-  // On desktop landscape, start full-bleed (zero void on all 4 sides) centered on Taipei / Northern Taiwan;
-  // zooming out still reaches the full-island contain view.
+  // On desktop landscape, start full-bleed (zero void on all 4 sides) spanning full width
+  // (NW Kinmen/Matsu insets + Northern/Central Taiwan main island); zooming out still reaches
+  // the full-island contain view.
   function homeView() {
     const fs = fitScale();
     const a = visibleArea(false, false);
     if (!isPortraitPhone() && cam.w > 700 && cam.w > cam.h) {
       const cover = Math.max(cam.w / world.width, cam.h / world.height);
       const s = Math.max(cover, fs);
-      const taipei = cities.find((c) => c.capital || c.id === "63000");
-      const cx = taipei ? taipei.x : (landBox.x0 + landBox.x1) / 2;
-      const cy = taipei ? taipei.y + 380 : (landBox.y0 + landBox.y1) / 2;
+      const cx = world.width / 2;
+      const cy = Math.min(world.height / 2, cam.h / (2 * s));
       return { x: cx - ((a.x0 + a.x1) / 2 - cam.w / 2) / s, y: cy - ((a.y0 + a.y1) / 2 - cam.h / 2) / s, s, fs };
     }
     const s = isPortraitPhone() ? fs * PORTRAIT_ZOOM : fs;
