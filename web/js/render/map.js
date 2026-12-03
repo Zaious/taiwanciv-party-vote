@@ -188,6 +188,80 @@ function drawNominationHatch(ctx, cells, w, opts, K, s) {
   ctx.restore();
 }
 
+// Cached township centroids (map km) computed once from world hexes for vote-weighted bubble overlay.
+const townCentroidCache = new WeakMap();
+function getTownCentroids(w) {
+  let map = townCentroidCache.get(w);
+  if (map) return map;
+  const { grid } = w;
+  const { owner, county, counties } = w.raw;
+  const sums = new Map();
+  for (let i = 0; i < grid.size; i++) {
+    if (owner[i] < 0) continue;
+    const ci = county[i];
+    if (ci < 0 || !counties[ci]) continue;
+    const g = counties[ci].geoid;
+    let acc = sums.get(g);
+    if (!acc) { acc = [0, 0, 0]; sums.set(g, acc); }
+    acc[0] += grid.cx(i);
+    acc[1] += grid.cy(i);
+    acc[2] += 1;
+  }
+  map = new Map();
+  for (const [g, [sx, sy, n]] of sums) map.set(g, [sx / n, sy / n]);
+  townCentroidCache.set(w, map);
+  return map;
+}
+
+function drawVoteBubbles(ctx, vp, w, opts) {
+  if (!opts.showBubbles || !opts.rawElection?.townships) return;
+  const centroids = getTownCentroids(w);
+  const towns = opts.rawElection.townships;
+  const partyColor = new Map((opts.rawElection.parties || []).map((p) => [p.id, p.color]));
+  const allySet = (opts.alliance || []).length >= 2 ? new Set(opts.alliance) : new Set();
+  const useCouncil = opts.lens?.group === "council";
+  const items = [];
+  for (const [g, tr] of Object.entries(towns)) {
+    const pt = centroids.get(g);
+    if (!pt) continue;
+    const valid = useCouncil ? tr.cv : tr.mv;
+    if (!valid || valid <= 0) continue;
+    const src = useCouncil
+      ? (opts.campMode && tr.cc ? tr.cc : tr.c)
+      : (opts.campMode && tr.mc ? tr.mc : tr.m);
+    const folded = new Map();
+    for (const [pid, v] of Object.entries(src || {})) {
+      const k = allySet.size >= 2 && allySet.has(pid) ? "ally" : pid;
+      folded.set(k, (folded.get(k) || 0) + v);
+    }
+    const top = [...folded.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (!top) continue;
+    const pid = top[0];
+    const color = pid === "ally" ? "#3898e8" : pid === "disputed" ? "#d97706" : (partyColor.get(pid) || "#8b78b8");
+    items.push({ x: pt[0], y: pt[1], valid, color });
+  }
+  // Draw largest bubbles first so smaller neighbouring towns stay visible on top.
+  items.sort((a, b) => b.valid - a.valid);
+  const { x0, y0, x1, y1, s } = vp;
+  // Area proportional to valid votes: 250k votes -> ~135 map km radius (scaled gently on screen).
+  const kRad = 0.27;
+  ctx.save();
+  ctx.lineWidth = Math.max(0.8, 1.2) / s;
+  for (const it of items) {
+    const r = Math.max(12, Math.sqrt(it.valid) * kRad);
+    if (it.x + r < x0 || it.x - r > x1 || it.y + r < y0 || it.y - r > y1) continue;
+    ctx.beginPath();
+    ctx.arc(it.x, it.y, r, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.62;
+    ctx.fillStyle = it.color;
+    ctx.fill();
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = "rgba(15,12,8,0.85)";
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function drawStatic(ctx, vp, w, opts) {
   const { grid } = w;
   const { s, dpr } = vp;
@@ -326,6 +400,7 @@ export function drawStatic(ctx, vp, w, opts) {
   ctx.clip();
   drawRivers(ctx, w, { s, Rpx, lod, lens: !!opts.lens });
   drawBorders(ctx, w, s, Rpx, !!opts.lens);
+  drawVoteBubbles(ctx, vp, w, opts);
   ctx.restore();
 
   // 6. City tiles.

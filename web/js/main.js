@@ -70,7 +70,7 @@ async function main() {
   let election = resolveElection(rawElection, { campMode: false, alliance: [], states });
   const w = prepareWorld(world, cities, { resources, election });
   const state = {
-    cities, lens: null, band: null, lensBlend: true, compare: false, campMode: false, alliance: [],
+    cities, lens: null, band: null, lensBlend: true, compare: false, showBubbles: false, campMode: false, alliance: [],
     hoverCell: -1, selectedCity: null, selectedState: null, selectedVillage: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
@@ -137,7 +137,7 @@ async function main() {
   }).join(";");
   const villageZoom = () => cam.scale * w.grid.R >= VILLAGE_MIN_RPX;
   const cacheKey = () =>
-    `${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.compare ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
+    `${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.compare ? 1 : 0}|${state.showBubbles ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
     `|v${villageZoom() && villages.ready() ? 1 : 0}` +
     `|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
@@ -164,7 +164,7 @@ async function main() {
     }
     const hitsOut = {};
     drawStatic(cctx, vp, w, {
-      lens: state.lens, lensBlend: state.lensBlend, campMode: state.campMode, alliance: state.alliance,
+      lens: state.lens, lensBlend: state.lensBlend, showBubbles: state.showBubbles, campMode: state.campMode, alliance: state.alliance,
       rawElection, villages,
       showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits: hitsOut,
       layers: staticLayers, app,
@@ -620,6 +620,20 @@ async function main() {
     url.schedule();
   }
   if (compareBtn) compareBtn.onclick = () => setCompare(!state.compare);
+
+  const bubblesBtn = document.getElementById("btn-bubbles");
+  function setBubbles(on) {
+    const next = !!on;
+    if (next === state.showBubbles) return;
+    state.showBubbles = next;
+    if (bubblesBtn) {
+      bubblesBtn.classList.toggle("active", next);
+      bubblesBtn.setAttribute("aria-pressed", String(next));
+    }
+    requestDraw();
+    url.schedule();
+  }
+  if (bubblesBtn) bubblesBtn.onclick = () => setBubbles(!state.showBubbles);
 
   // Sync pan/wheel on the right compare canvas directly to the shared camera.
   if (rightCanvas) {
@@ -1534,6 +1548,10 @@ async function main() {
   url.register("compare", {
     get: () => (state.compare ? "1" : null),
     set: (v) => setCompare(v === "1"),
+  });
+  url.register("bubbles", {
+    get: () => (state.showBubbles ? "1" : null),
+    set: (v) => setBubbles(v === "1"),
   });
   url.register("mode", {
     get: () => (state.campMode ? "camp" : null),
