@@ -46,7 +46,7 @@ export function initPedia(data) {
   const pages = [
     { id: "About this map", title: "關於本地圖", html: () => `
       ${h2("pedia", "📖", "關於本地圖")}
-      <p><b>臺灣文明地圖（taiwanciv-party-vote）</b>以 4X 策略遊戲的六角格畫法，呈現 <b>2026 年（115 年）臺灣地方公職人員選舉</b>的政黨版圖。
+      <p><b>臺灣文明地圖 ✕ 選舉編年史（taiwanciv-party-vote）</b>以 4X 策略遊戲的六角格畫法，呈現 <b>2026 年（115 年）臺灣地方公職人員選舉</b>的政黨版圖。
       本站只收錄選舉與地理人口資料，不夾雜社經產出指標；地圖上每一個地塊、每一筆票數都來自公開官方資料，完整清單見「資料來源」。</p>
       <h4>收錄範圍與尺度</h4>
       <p>臺灣本島與澎湖以臺灣為中心的 Albers 等積投影展開，切成 ${data.world.grid.cols}×${data.world.grid.rows}

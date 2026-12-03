@@ -141,9 +141,9 @@ export function composeImage(info, { height = IMG_H } = {}) {
 
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ecd08e";
-  ctx.font = `bold 36px ${SERIF}`;
-  spaced(ctx, 5);
-  ctx.fillText("臺灣文明地圖", 112, cy + 2);
+  ctx.font = `bold 29px ${SERIF}`;
+  spaced(ctx, 2);
+  ctx.fillText("臺灣文明地圖 ✕ 選舉編年史", 112, cy + 2);
   spaced(ctx, 0);
   ctx.fillStyle = "#b9ab88";
   ctx.font = `17px ${SERIF}`; // upright: Chinese faces have no italic
