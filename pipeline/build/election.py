@@ -12,13 +12,20 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter, defaultdict
+from datetime import date, datetime
 from pathlib import Path
 
+import yaml
+
+from ..core.paths import ROOT
 from ..core.store import load_interim, load_interim_payload, write_web
 from .growth import Growth
 
 REQUIRES = ["_world", "cec_2026", "ris_population"]
 PRODUCES = ["election.json", "lenses.json", "election_villages.json"]
+CONSENSUS_PATH = ROOT / "consensus" / "camps_2026.yaml"
+CONSENSUS_REPO_URL = "https://github.com/Zaious/taiwanciv-party-vote/blob/main/consensus/camps_2026.yaml"
+CONSENSUS_PR_URL = "https://github.com/Zaious/taiwanciv-party-vote/pulls"
 
 # Curated party registry (official CEC party name -> id, short label, map color).
 # Colors are chosen to stand out from terrain greens and ocean blues (#1b4266 / #2d6d97).
@@ -56,14 +63,61 @@ def _ratio(num: int | None, den: int | None) -> float | None:
     return round(num / den, 6)
 
 
-def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str, dict]]:
+def _json_safe(obj):
+    if isinstance(obj, (date, datetime)):
+        return obj.isoformat()
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
+def _load_consensus(extra_parties: dict[str, dict]) -> tuple[list[dict], dict[str, dict]]:
+    """Read consensus/camps_2026.yaml. Never infers camps; only returns explicit entries."""
+    if not CONSENSUS_PATH.exists():
+        return [], {}
+    raw = yaml.safe_load(CONSENSUS_PATH.read_text(encoding="utf-8")) or {}
+    entries_out: list[dict] = []
+    by_id: dict[str, dict] = {}
+    for item in raw.get("entries") or []:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        clean = _json_safe(dict(item))
+        camp_name = (clean.get("camp") or "").strip()
+        camp_pid = _party_id(camp_name, extra_parties) if camp_name else None
+        clean["camp_id"] = camp_pid
+        entries_out.append(clean)
+        by_id[str(clean["id"])] = clean
+    return entries_out, by_id
+
+
+def _camp_party_for(cand_id: str, strict_pid: str, camp_by_id: dict[str, dict]) -> str:
+    """Resolve a candidate's camp party id strictly from consensus/camps_2026.yaml."""
+    entry = camp_by_id.get(cand_id)
+    if not entry:
+        return strict_pid
+    status = entry.get("status")
+    if status == "共識" and entry.get("camp_id"):
+        return entry["camp_id"]
+    if status == "爭議":
+        return "disputed"
+    return strict_pid
+
+
+def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str, dict], dict[str, dict]]:
     cec = cec_payload["data"]
     growth = Growth(ris)
     extra_parties: dict[str, dict] = {}
     used_party_ids: set[str] = set()
+    consensus_entries, camp_by_id = _load_consensus(extra_parties)
+    for e in consensus_entries:
+        if e.get("camp_id"):
+            used_party_ids.add(e["camp_id"])
 
     mayors_out: dict[str, dict] = {}
     councils_out: dict[str, dict] = {}
+    council_districts_map: dict[str, str] = {}
     summary_mayors: Counter[str] = Counter()
     summary_council: Counter[str] = Counter()
     summary_pop: Counter[str] = Counter()
@@ -77,7 +131,7 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
         for c in m["candidates"]:
             pid = _party_id(c["party"], extra_parties)
             used_party_ids.add(pid)
-            cands_out.append({
+            rec = {
                 "id": c["id"],
                 "no": c["no"],
                 "name": c["name"],
@@ -85,7 +139,12 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
                 "votes": c["votes"],
                 "share": _ratio(c["votes"], valid),
                 "elected": bool(c["elected"]),
-            })
+            }
+            if c["id"] in camp_by_id:
+                ce = camp_by_id[c["id"]]
+                rec["camp"] = ce["camp_id"]
+                rec["camp_status"] = ce.get("status")
+            cands_out.append(rec)
             if c["elected"]:
                 winner_party = pid
         if winner_party is not None:
@@ -101,24 +160,37 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
             "turnout": _ratio(tot["ballots"], tot["electorate"]),
         }
 
+    # General council constituency (T1) sub-borders by township
+    town_t1: dict[str, list[str]] = defaultdict(list)
     for county in sorted(cec["councils"]):
         co = cec["councils"][county]
         by_party_seats: Counter[str] = Counter()
         by_party_votes: Counter[str] = Counter()
+        by_camp_seats: Counter[str] = Counter()
+        by_camp_votes: Counter[str] = Counter()
         tot_valid = 0
         tot_ballots = 0
         tot_electorate = 0
-        for dist in co["districts"].values():
+        has_camp_diff = False
+        for y, dist in co["districts"].items():
+            if dist.get("kind") == "general":
+                for d_code in dist.get("towns") or []:
+                    town_t1[f"{county}{d_code}"].append(y)
             dtot = dist["totals"]
             tot_valid += dtot["valid"] or 0
             tot_ballots += dtot["ballots"] or 0
             tot_electorate += dtot["electorate"] or 0
             for c in dist["candidates"]:
                 pid = _party_id(c["party"], extra_parties)
+                cpid = _camp_party_for(c["id"], pid, camp_by_id)
+                if cpid != pid:
+                    has_camp_diff = True
                 used_party_ids.add(pid)
                 by_party_votes[pid] += c["votes"] or 0
+                by_camp_votes[cpid] += c["votes"] or 0
                 if c["elected"]:
                     by_party_seats[pid] += 1
+                    by_camp_seats[cpid] += 1
                     summary_council[pid] += 1
         by_party = {
             pid: {
@@ -128,7 +200,7 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
             }
             for pid in sorted(by_party_votes, key=lambda k: (-by_party_seats[k], -by_party_votes[k]))
         }
-        councils_out[county] = {
+        c_rec = {
             "seats": co["seats"],
             "by_party": by_party,
             "electorate": tot_electorate,
@@ -136,6 +208,65 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
             "valid": tot_valid,
             "turnout": _ratio(tot_ballots, tot_electorate),
         }
+        if has_camp_diff:
+            c_rec["by_camp"] = {
+                pid: {
+                    "seats": by_camp_seats[pid],
+                    "votes": by_camp_votes[pid],
+                    "share": _ratio(by_camp_votes[pid], tot_valid),
+                }
+                for pid in sorted(by_camp_votes, key=lambda k: (-by_camp_seats[k], -by_camp_votes[k]))
+            }
+        councils_out[county] = c_rec
+
+    for geoid, ys in sorted(town_t1.items()):
+        county, d_code = geoid[:5], geoid[5:]
+        council_districts_map[geoid] = f"{county}-{ys[0]}" if len(ys) == 1 else f"{county}-split-{d_code}"
+
+    # Compact 368-township vote table so the frontend can recompute lenses live for camp mode & alliances
+    townships_out: dict[str, dict] = {}
+    m_town_s: dict[str, Counter[str]] = defaultdict(Counter)
+    m_town_c: dict[str, Counter[str]] = defaultdict(Counter)
+    m_town_v: Counter[str] = Counter()
+    c_town_s: dict[str, Counter[str]] = defaultdict(Counter)
+    c_town_c: dict[str, Counter[str]] = defaultdict(Counter)
+    c_town_v: Counter[str] = Counter()
+
+    for county, m in cec["mayors"].items():
+        s_pids = [_party_id(c["party"], extra_parties) for c in m["candidates"]]
+        c_pids = [_camp_party_for(c["id"], sp, camp_by_id) for c, sp in zip(m["candidates"], s_pids)]
+        for st in m["stations"]:
+            g = f"{county}{st['d']}"
+            m_town_v[g] += st["valid"] or 0
+            for sp, cp, v in zip(s_pids, c_pids, st["votes"]):
+                if v:
+                    m_town_s[g][sp] += v
+                    m_town_c[g][cp] += v
+
+    for county, co in cec["councils"].items():
+        for dist in co["districts"].values():
+            s_pids = [_party_id(c["party"], extra_parties) for c in dist["candidates"]]
+            c_pids = [_camp_party_for(c["id"], sp, camp_by_id) for c, sp in zip(dist["candidates"], s_pids)]
+            for st in dist["stations"]:
+                g = f"{county}{st['d']}"
+                c_town_v[g] += st["valid"] or 0
+                for sp, cp, v in zip(s_pids, c_pids, st["votes"]):
+                    if v:
+                        c_town_s[g][sp] += v
+                        c_town_c[g][cp] += v
+
+    for g in sorted(set(m_town_s) | set(c_town_s)):
+        trec: dict = {
+            "m": dict(m_town_s[g]),
+            "mv": m_town_v[g],
+            "c": dict(c_town_s[g]),
+            "cv": c_town_v[g],
+        }
+        if m_town_c[g] != m_town_s[g]:
+            trec["mc"] = dict(m_town_c[g])
+        if c_town_c[g] != c_town_s[g]:
+            trec["cc"] = dict(c_town_c[g])
+        townships_out[g] = trec
 
     parties = [
         {"id": pid, "name": name, "short": short, "color": color}
@@ -152,13 +283,21 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
         "parties": parties,
         "mayors": mayors_out,
         "councils": councils_out,
+        "council_districts": council_districts_map,
+        "townships": townships_out,
+        "consensus": {
+            "file": "consensus/camps_2026.yaml",
+            "repo_url": CONSENSUS_REPO_URL,
+            "pr_url": CONSENSUS_PR_URL,
+            "entries": consensus_entries,
+        },
         "summary": {
             "mayors": dict(summary_mayors.most_common()),
             "council_seats": dict(summary_council.most_common()),
             "population_governed": dict(summary_pop.most_common()),
         },
     }
-    return election_doc, extra_parties
+    return election_doc, extra_parties, camp_by_id
 
 
 def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[str, dict]) -> dict:
@@ -452,7 +591,7 @@ def build() -> None:
     cec_payload = load_interim_payload("cec_2026")
     ris = load_interim("ris_population")
 
-    election_doc, extra_parties = _build_county_election(cec_payload, ris)
+    election_doc, extra_parties, _ = _build_county_election(cec_payload, ris)
     lenses_doc = _build_township_lenses(world, cec_payload, extra_parties)
     villages_doc = _build_village_election(cec_payload, extra_parties)
 
