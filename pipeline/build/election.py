@@ -160,8 +160,9 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
             "turnout": _ratio(tot["ballots"], tot["electorate"]),
         }
 
-    # General council constituency (T1) sub-borders by township
+    # General council constituency (T1) sub-borders and nomination counts by township
     town_t1: dict[str, list[str]] = defaultdict(list)
+    town_nom: dict[str, dict] = defaultdict(lambda: {"seats": 0, "n": Counter()})
     for county in sorted(cec["councils"]):
         co = cec["councils"][county]
         by_party_seats: Counter[str] = Counter()
@@ -173,9 +174,12 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
         tot_electorate = 0
         has_camp_diff = False
         for y, dist in co["districts"].items():
-            if dist.get("kind") == "general":
+            is_gen = dist.get("kind") == "general"
+            if is_gen:
                 for d_code in dist.get("towns") or []:
-                    town_t1[f"{county}{d_code}"].append(y)
+                    geoid = f"{county}{d_code}"
+                    town_t1[geoid].append(y)
+                    town_nom[geoid]["seats"] += dist.get("seats") or 0
             dtot = dist["totals"]
             tot_valid += dtot["valid"] or 0
             tot_ballots += dtot["ballots"] or 0
@@ -183,6 +187,9 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
             for c in dist["candidates"]:
                 pid = _party_id(c["party"], extra_parties)
                 cpid = _camp_party_for(c["id"], pid, camp_by_id)
+                if is_gen:
+                    for d_code in dist.get("towns") or []:
+                        town_nom[f"{county}{d_code}"]["n"][pid] += 1
                 if cpid != pid:
                     has_camp_diff = True
                 used_party_ids.add(pid)
@@ -274,6 +281,11 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
         if pid in used_party_ids
     ] + list(extra_parties.values())
 
+    council_nomination_map = {
+        geoid: {"seats": rec["seats"], "n": dict(rec["n"])}
+        for geoid, rec in sorted(town_nom.items())
+    }
+
     election_doc = {
         "version": 1,
         "vintage": cec_payload.get("vintage"),
@@ -284,6 +296,7 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
         "mayors": mayors_out,
         "councils": councils_out,
         "council_districts": council_districts_map,
+        "council_nomination": council_nomination_map,
         "townships": townships_out,
         "consensus": {
             "file": "consensus/camps_2026.yaml",
@@ -365,11 +378,41 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
             return 1.0
         return round((top2[0][1] - top2[1][1]) / valid, 4)
 
+    bivar_cats = [
+        {"id": "kmt_both", "name": "一致：市長藍 × 議員藍", "color": "#2f6df6"},
+        {"id": "split_kmt_m", "name": "分裂：市長藍 × 議員非藍", "color": "#e08e36"},
+        {"id": "split_dpp_m", "name": "分裂：市長綠 × 議員非綠", "color": "#b554c7"},
+        {"id": "dpp_both", "name": "一致：市長綠 × 議員綠", "color": "#2bb673"},
+        {"id": "other", "name": "其他／無黨主導", "color": "#8c94a0"},
+    ]
+    bivar_ramp = [c["color"] for c in bivar_cats]
+
+    def _split_pp(mr: dict | None, cr: dict | None, pid: str) -> float | None:
+        if not mr or not cr or mr["valid"] <= 0 or cr["valid"] <= 0:
+            return None
+        ms = mr["by_party"].get(pid, 0) / mr["valid"]
+        cs = cr["by_party"].get(pid, 0) / cr["valid"]
+        return round((ms - cs) * 100, 2)
+
+    def _bivar(mr: dict | None, cr: dict | None) -> int | None:
+        if not mr or not cr or not mr["by_party"] or not cr["by_party"]:
+            return None
+        mw = mr["by_party"].most_common(1)[0][0]
+        cw = cr["by_party"].most_common(1)[0][0]
+        if mw == "kmt":
+            return 0 if cw == "kmt" else 1
+        if mw == "dpp":
+            return 3 if cw == "dpp" else 2
+        return 4
+
     v_m_win: list[int | None] = [None] * n
     v_m_margin: list[float | None] = [None] * n
     v_m_turn: list[float | None] = [None] * n
     v_c_win: list[int | None] = [None] * n
     v_c_turn: list[float | None] = [None] * n
+    v_sp_kmt: list[float | None] = [None] * n
+    v_sp_dpp: list[float | None] = [None] * n
+    v_sp_biv: list[int | None] = [None] * n
 
     for i in range(n):
         if owner[i] < 0:
@@ -387,12 +430,16 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
         if cr:
             v_c_win[i] = _winner_cat(cr["by_party"])
             v_c_turn[i] = _ratio(cr["ballots"], cr["electorate"])
+        v_sp_kmt[i] = _split_pp(mr, cr, "kmt")
+        v_sp_dpp[i] = _split_pp(mr, cr, "dpp")
+        v_sp_biv[i] = _bivar(mr, cr)
 
     return {
         "vintage": cec_payload.get("vintage") or "2026",
         "groups": [
             {"id": "mayor", "name": "縣市長選舉"},
             {"id": "council", "name": "縣市議員選舉"},
+            {"id": "split", "name": "分裂投票"},
         ],
         "lenses": [
             {
@@ -478,6 +525,58 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
                 "source": "cec_2026",
                 "description": "各鄉鎮市區 2026 縣市議員選舉投票率（投票數 ÷ 選舉人數）。",
                 "values": v_c_turn,
+            },
+            {
+                "id": "split_bivar",
+                "group": "split",
+                "name": "分裂投票 2×2 結構",
+                "icon": "l-split",
+                "emoji": "🔀",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(bivar_cats) - 1],
+                "ramp": bivar_ramp,
+                "categories": bivar_cats,
+                "note": "2×2 雙變量對照：同時比較縣市長最高票與議員最高票政黨（橘＝市長藍×議員非藍、紫＝市長綠×議員非綠）。屬區位推論，非個人分票。",
+                "higher_is": "neutral",
+                "source": "cec_2026",
+                "description": "2026 縣市長與議員最高票政黨之 2×2 雙變量結構（標示分裂投票區）。",
+                "values": v_sp_biv,
+            },
+            {
+                "id": "split_kmt",
+                "group": "split",
+                "name": "國民黨 分票差（長−議）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-30.0, 30.0],
+                "ramp": ["#b554c7", "#52627a", "#e5e7eb", "#60a5fa", "#1d4ed8"],
+                "note": "國民黨縣市長得票率 − 國民黨議員得票率（百分點）。正值＝市長高於議員，負值＝議員高於市長；斜線標示議員未提名或單人提名區。",
+                "higher_is": "neutral",
+                "source": "cec_2026",
+                "description": "國民黨在各區的縣市長得票率減議員得票率（單位：百分點 pp）。",
+                "values": v_sp_kmt,
+            },
+            {
+                "id": "split_dpp",
+                "group": "split",
+                "name": "民進黨 分票差（長−議）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-30.0, 30.0],
+                "ramp": ["#d97706", "#6b7280", "#e5e7eb", "#6ee7b7", "#059669"],
+                "note": "民進黨縣市長得票率 − 民進黨議員得票率（百分點）。正值＝市長高於議員，負值＝議員高於市長；斜線標示議員未提名或單人提名區。",
+                "higher_is": "neutral",
+                "source": "cec_2026",
+                "description": "民進黨在各區的縣市長得票率減議員得票率（單位：百分點 pp）。",
+                "values": v_sp_dpp,
             },
         ],
     }
