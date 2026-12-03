@@ -9,6 +9,7 @@ from ..core.source import Source, SourceInfo
 VERSION = "2021.9.20"
 BASE = f"https://cdn.jsdelivr.net/npm/taiwan-atlas@{VERSION}"
 FILE = "towns-10t.json"
+VILLAGES_FILE = "villages-10t.json"
 
 # The map window: Taiwan, Penghu, Kinmen and Matsu. Rings wholly outside it (Pratas and the Spratlys, which
 # belong to Kaohsiung's Cijin District) are dropped, as the original leaves out Alaska and Hawaii.
@@ -77,6 +78,7 @@ class TwBoundaries(Source):
 
     def fetch(self, force=False):
         self.download(f"{BASE}/{FILE}", FILE, force=force)
+        self.download(f"{BASE}/{VILLAGES_FILE}", VILLAGES_FILE, force=force)
 
     def process(self):
         topo = json.loads((self.raw_dir / FILE).read_text(encoding="utf-8"))
@@ -98,7 +100,7 @@ class TwBoundaries(Source):
             raise ValueError(f"expected 22 counties and 368 townships, got {len(states)} and {len(counties)}")
         return {
             "vintage": f"taiwan-atlas {VERSION} (MOI boundaries)",
-            "_files": [FILE],
+            "_files": [FILE, VILLAGES_FILE],
             "states": states,
             "counties": counties,
         }
