@@ -478,6 +478,40 @@ def build() -> None:
         off_state += not same
     print(f"    {borrowed} hexes borrowed a neighbour's township; {off_state} have no township in their own 縣市")
 
+    # --- 1-hex guarantee for offshore island townships -------------------------------------------
+    # Small or narrow offshore islands (e.g. Beigan, Juguang, Dongyin, Wuqiu, Xiaoliuqiu, Qimei, Xiyu)
+    # can miss the 4-of-7 land-sample threshold on a 2 km (~10.4 km²) hex grid. Promote the single
+    # water hex under each unrepresented island township's largest polygon so it remains visible and
+    # interactive at national/regional zoom (never overwriting any existing land hex on the main island).
+    def _ring_area(pts: list[tuple[float, float]]) -> float:
+        a = 0.0
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+            a += x0 * y1 - x1 * y0
+        return abs(a) * 0.5
+
+    state_idx_by_fips = {s["fips"]: idx for idx, s in enumerate(states)}
+    hit_counties = {c for c in county if c >= 0}
+    island_promoted = []
+    for k, cinfo in enumerate(counties):
+        if k in hit_counties:
+            continue
+        proj_rings = [[proj(lon, lat) for lon, lat in r] for r in cinfo["rings"] if len(r) >= 3]
+        if not proj_rings:
+            continue
+        main_ring = max(proj_rings, key=_ring_area)
+        mx = sum(p[0] for p in main_ring) / len(main_ring)
+        my = sum(p[1] for p in main_ring) / len(main_ring)
+        cell = grid.cell_at(mx, my)
+        if cell >= 0 and owner[cell] == WATER:
+            si = state_idx_by_fips.get(cinfo["state_fips"], -1)
+            if si >= 0:
+                owner[cell] = si
+                water[cell] = LAND
+                county[cell] = k
+                county_samples[cell] = [k]
+                island_promoted.append((cinfo["geoid"], cinfo["name"], cell))
+    print(f"    {len(island_promoted)} offshore island townships guaranteed 1 land hex: {[n for _, n, _ in island_promoted]}")
+
     # --- elevation, water depth classes and relief -------------------------------------------------
     elev = [0] * grid.size
     relief = [FLAT] * grid.size

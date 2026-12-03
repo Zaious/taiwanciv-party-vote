@@ -131,3 +131,6 @@
     - `.github/workflows/deploy.yml`：push 到 main 先檢查（前端 JS 語法、`web/data` JSON 可解析、`consensus/*.yaml` 可解析），通過才用 `cloudflare/wrangler-action` 佈署；PR 只跑檢查。需要 repo secrets `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`（account id 不寫進 repo）。
     - JS 檢查先複製成 `.mjs` 再 `node --check`：實測 `.js` 同時有 `import` 和語法錯誤時，Node 的 ESM 自動判斷會誤報通過。
     - git 原本是淺層 clone，GitHub 不收；已 `git fetch --unshallow upstream` 補齊上游歷史（commit hash 不變）。repo 先建為私有，轉公開前依 README 規範做發布檢查。
+45. **離島鄉鎮保底 1 格（2026-12-04）**：
+    - 起因：面積小於 2 km 六角格（約 10.4 km²）或狹長的獨立離島／濱海鄉鎮（連江北竿／莒光／東引、金門烏坵、屏東琉球／枋山、澎湖西嶼／七美）未達 7 點取樣 ≥4 點的陸地門檻，在六角格層為 0 格（縮小時隱形、烏坵框內空白，且七美／馬祖北竿機場無法放置）。
+    - 做法：`pipeline/build/world.py` 在鄉鎮歸屬完成後，針對 0 格且其最大多邊形重心位於水域格的離島鄉鎮，將該重心所在水域格保底升格為 1 格陸地（不覆寫本島既有陸地格），並照常取樣真實高程與地表覆蓋；放大至村里層仍切換回真實比例之村里多邊形。同步更新資料年鑑說明並重建資料。
