@@ -1,0 +1,3 @@
+# push-guard 檔名豁免（每行一個 regex，對 repo 相對路徑比對；gitleaks 密鑰掃描不受影響）
+# 2026-12-04 維護者放行：上游 Karpathy usaciv 的資料格式規格，檔名含 contract 被誤判為合約檔
+^docs/DATA_CONTRACTS\.md$
