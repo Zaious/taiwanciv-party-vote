@@ -156,6 +156,29 @@ export class Camera {
     const [x1, y1] = this.toWorld(this.w, this.h);
     return { x0, y0, x1, y1 };
   }
+
+  // Where an eased zoom or a flight will bring the camera to rest: {s, x0, y0, x1, y1} (the view in map km at that
+  // scale), or null when neither is under way. The map paints that view ahead, while the camera is still moving.
+  rest() {
+    if (!this.zoomTarget && !this.flight) return null;
+    const c = Object.assign(Object.create(Object.getPrototypeOf(this)), this);
+    c.pan = { x: 0, y: 0 };
+    if (this.flight) {
+      const f = this.flight;
+      c.flight = null;
+      c.zoomTarget = null;
+      c.x = f.x1;
+      c.y = f.y1;
+      c.scale = f.s1;
+      c.clamp();
+    } else {
+      const z = this.zoomTarget;
+      c.zoomTarget = null;
+      c.flight = null;
+      c.zoomAt(z.sx, z.sy, z.scale / this.scale); // zooms about a fixed point compose: the eased steps end here too
+    }
+    return { s: c.scale, ...c.view() };
+  }
 }
 
 // van Wijk & Nuij, "Smooth and efficient zooming and panning" (2003): the path through (centre, view width)

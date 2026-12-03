@@ -145,9 +145,10 @@ async function main() {
     return `${l.id}:${vis}:${sig}`;
   }).join(";");
   const villageZoom = () => cam.scale * w.grid.R >= VILLAGE_MIN_RPX;
-  const cacheKey = () =>
+  // The key of a cache rendered at `scale` (the village polygons replace the hexes past a zoom).
+  const cacheKey = (scale = cam.scale) =>
     `${state.year}|${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.compare ? 1 : 0}|${state.compareMode}|${state.showBubbles ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
-    `|v${villageZoom() && villages.ready() ? 1 : 0}` +
+    `|v${scale * w.grid.R >= VILLAGE_MIN_RPX && villages.ready() ? 1 : 0}` +
     `|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
 
@@ -160,9 +161,10 @@ async function main() {
   }
   // lead: [-1|0|1, -1|0|1], the direction a pan ran off the cache; the new cache reaches further that way (and less
   // the other way, same size), so a steady pan re-renders less often. Clipped to the world (plus a little sea).
-  function cacheVp(lead = null) {
-    const s = cam.scale;
-    const v = cam.view();
+  // at: a view at rest ({s, x0, y0, x1, y1}, see Camera.rest) to cover instead of the current one.
+  function cacheVp(lead = null, at = null) {
+    const s = at ? at.s : cam.scale;
+    const v = at || cam.view();
     const m = cacheMargin() / s;
     const ox = lead ? lead[0] * PAN_LEAD * m : 0, oy = lead ? lead[1] * PAN_LEAD * m : 0;
     const x0 = Math.min(v.x0, Math.max(-m * 0.15, v.x0 - m + ox));
@@ -244,6 +246,8 @@ async function main() {
   prep.ctx = prep.cv.getContext("2d");
   let lastCam = null; // camera centre at the previous frame: the direction of the pan
   const coversView = (c, v) => v.x0 >= c.x0 && v.y0 >= c.y0 && v.x1 <= c.x1 && v.y1 <= c.y1;
+  const ZOOM_HOLD_MS = 120; // a zoom's target must hold this long before its cache is painted (see draw)
+  let zoomHold = { sig: "", t: 0 };
 
   // The pan direction ([-1|0|1, -1|0|1]) whose leading edge is close, or null. An edge already at the world's limit
   // (cacheVp clips there) has nothing more to show.
@@ -255,12 +259,17 @@ async function main() {
       : dy > 0 && c.y1 - v.y1 < near && c.y1 < world.height + lim ? 1 : 0;
     return lx || ly ? [lx, ly] : null;
   }
-  function startPrep(lead, key) {
-    const vp = cacheVp(lead);
+  function startPrep(lead, key, at = null) {
+    const vp = cacheVp(lead, at);
     const [, H] = sizeCanvas(prep.cv, vp);
+    if (vp.s * w.grid.R >= VILLAGE_MIN_RPX) {
+      villages.ensureLoaded(() => { cache.key = ""; requestDraw(); }, state.year, rawElection?.prev_year || null);
+    }
     const bands = Math.max(1, Math.min(12, Math.ceil(lastFullMs / PREP_FRAME_MS)));
-    Object.assign(prep, { vp, key, row: 0, rows: H, step: Math.ceil(H / bands), hits: null });
+    Object.assign(prep, { vp, key, row: 0, rows: H, step: Math.ceil(H / bands), hits: null, done: false });
   }
+  // The next cache is the one for this view at rest (same layers, same scale, covering it).
+  const prepFor = (key, at) => prep.vp && prep.key === key && Math.abs(prep.vp.s / at.s - 1) < 1e-6 && coversView(prep.vp, at);
   // Paint bands until budgetMs is spent (at least one). True once the whole canvas is painted.
   function stepPrep(budgetMs) {
     const t0 = performance.now();
@@ -335,6 +344,39 @@ async function main() {
     if (warm.jobs.length) warm.handle = idle(runWarm);
   }
 
+  // --- whole-map overview ----------------------------------------------------------------------------------------
+  // A small render of the whole map (no labels, no village polygons), painted in idle time a band at a time. While a
+  // zoom-out or a flight outruns the cache, it fills the uncovered edges (soft, for a moment) instead of a full
+  // render stalling the animation. Repainted whenever the layers change.
+  const OVERVIEW_PX = 1600; // css px along the longer side of the world
+  const overview = { cv: document.createElement("canvas"), ctx: null, vp: null, key: "", ready: false, row: 0, rows: 0, step: 0, handle: 0 };
+  overview.ctx = overview.cv.getContext("2d");
+  const overviewKey = () => cacheKey(0); // the layers alone (scale 0: never village polygons)
+  function ensureOverview() {
+    const key = overviewKey();
+    if (overview.key !== key) {
+      const s = OVERVIEW_PX / Math.max(world.width, world.height);
+      const vp = { x0: 0, y0: 0, x1: world.width, y1: world.height, s, dpr: 1, cssW: world.width * s, cssH: world.height * s };
+      overview.cv.width = Math.ceil(vp.cssW);
+      overview.cv.height = Math.ceil(vp.cssH);
+      Object.assign(overview, { vp, key, ready: false, row: 0, rows: overview.cv.height, step: Math.ceil(overview.cv.height / 8) });
+    }
+    if (!overview.ready && !overview.handle) overview.handle = idle(stepOverview);
+  }
+  function stepOverview(deadline) {
+    overview.handle = 0;
+    if (overview.key !== overviewKey()) return ensureOverview(); // the layers changed: start over
+    const opts = { ...staticOpts({}), villages: null, showResources: false, selectedCity: null, labels: false };
+    do {
+      const py0 = overview.row, py1 = Math.min(overview.rows, py0 + overview.step);
+      drawStatic(overview.ctx, overview.vp, w, { ...opts, band: { py0, py1 } });
+      overview.row = py1;
+    } while (overview.row < overview.rows && deadline.timeRemaining() > 6);
+    if (overview.row >= overview.rows) overview.ready = true;
+    else overview.handle = idle(stepOverview);
+  }
+  const overviewReady = () => overview.ready && overview.key === overviewKey();
+
   function record(list, ms) {
     list.push(ms);
     if (list.length > 60) list.shift();
@@ -348,12 +390,36 @@ async function main() {
     const sameKey = c && cache.key === key;
     const covers = sameKey && coversView(c, v);
     const ratio = c ? cam.scale / c.s : 1;
-    // A half-painted next cache is dropped once the layers, the zoom or the comparison change under it.
-    if (prep.vp && (prep.key !== key || prep.vp.s !== cam.scale || state.compare)) prep.vp = null;
+    // A zoom (wheel, +/- keys, a flight) is painted ahead instead of re-rendered on the way: the next cache covers
+    // the view it will rest at (or, once it has stopped, the view itself), band by band, while the old cache is
+    // blitted scaled. Only while the cache still shows the current layers at its own scale; pinches and drags, and
+    // the side-by-side comparison, keep the one-shot renders below.
+    const fresh = c && cache.key === cacheKey(c.s);
+    let target = null;
+    if (fresh && !state.compare && !gestureZoom && !drag) {
+      target = cam.rest() || (Math.abs(ratio - 1) > 1e-3 || !sameKey ? { s: cam.scale, ...v } : null);
+    }
+    const targetKey = target ? cacheKey(target.s) : "";
+    // Each wheel notch moves the target, and a cache painted for one it then leaves is wasted work: start painting
+    // once the target has held still for a moment (the hand has stopped), while the eased zoom finishes.
+    const targetSig = target ? `${targetKey}|${target.s}|${Math.round(target.x0)},${Math.round(target.y0)}` : "";
+    if (targetSig !== zoomHold.sig) zoomHold = { sig: targetSig, t: t0 };
+    const targetHeld = !!target && t0 - zoomHold.t >= ZOOM_HOLD_MS;
+    // A half-painted next cache is dropped once it is not the one wanted any more.
+    if (prep.vp && (state.compare || (target ? !prepFor(targetKey, target) : prep.key !== key || prep.vp.s !== cam.scale))) {
+      prep.vp = null;
+    }
     // Re-render when the cache misses the view, when the zoom has settled, or when a zoom-in gets too blurry.
     // A pinch counts as moving: the scale changes every pointer event, and re-rendering each one would stall.
     const settling = moving || gestureZoom || !!drag;
-    if (!covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2) {
+    if (target) {
+      if (!prep.vp && targetHeld) startPrep(null, targetKey, target);
+      if (!targetHeld) requestDraw(); // come back to start it once the target holds
+      // Past the cache's edges the overview stands in; until it is painted, a full render as before.
+      if (!coversView(c, v) && !overviewReady()) {
+        renderStatic(null);
+      }
+    } else if (!covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2) {
       if (prep.vp && coversView(prep.vp, v)) {
         // The pan outran the next cache: finish it now (only the bands still missing).
         stepPrep(Infinity);
@@ -375,6 +441,11 @@ async function main() {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.imageSmoothingEnabled = true;
+    if (!coversView(vp, v) && overviewReady()) {
+      const o = overview.vp, ko = cam.scale / o.s;
+      const [ox, oy] = cam.toScreen(o.x0, o.y0);
+      ctx.drawImage(overview.cv, ox, oy, o.cssW * ko, o.cssH * ko);
+    }
     const [dx, dy] = cam.toScreen(vp.x0, vp.y0);
     ctx.drawImage(cache.cv, dx, dy, vp.cssW * k, vp.cssH * k);
     if (state.compare && rightCtx && rightCache.vp) {
@@ -401,19 +472,24 @@ async function main() {
     minimap.draw();
 
     // A pan nearing the cache edge: paint the next cache ahead of it, a band per frame, until it can be swapped in.
-    if (!state.compare && !gestureZoom && cache.key === key && cache.vp.s === cam.scale) {
-      if (!prep.vp && lastCam) {
+    // A zoom's next cache (started above) is painted the same way, and swapped in once it covers the view.
+    if (!state.compare && !gestureZoom) {
+      if (!prep.vp && !target && lastCam && cache.key === key && cache.vp.s === cam.scale) {
         const lead = prepLead(v, cache.vp, cam.x - lastCam[0], cam.y - lastCam[1]);
         if (lead) startPrep(lead, key);
       }
       if (prep.vp) {
-        if (stepPrep(PREP_FRAME_MS)) {
-          if (coversView(prep.vp, cam.view())) swapPrep();
-          else prep.vp = null;
+        if (!prep.done) prep.done = stepPrep(PREP_FRAME_MS);
+        if (prep.done) {
+          if (coversView(prep.vp, cam.view())) {
+            swapPrep();
+            if (!cam.moving && !drag) scheduleWarm();
+          } else if (!target) prep.vp = null; // a pan that went elsewhere; a zoom keeps it until the camera arrives
         }
         requestDraw();
       }
     }
+    if (!moving && !prep.vp && !state.compare) ensureOverview();
     lastCam = [cam.x, cam.y];
     record(perf.frame, performance.now() - t0);
   }
