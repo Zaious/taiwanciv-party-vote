@@ -95,6 +95,42 @@ function layerOpts(ctx, vp, w, opts, extra) {
  * and restored around it. o = {Rpx, s, dpr, lod, lens, selectedCity, showResources, snapshot, app, cells, range,
  * world(), screen(), toScreen(x, y) → css px}. An error is logged once per layer and the layer is skipped.
  */
+// Pre-baked Civ terrain backdrop (land tiles + original-proportion terrain art) cached once per world.
+// Election lenses blit this single image in <1 ms and overlay flat translucent hexes or village polygons,
+// so panning and zooming never re-stamp thousands of small-hex terrain sprites.
+const BACKDROP_SCALE = 0.42; // Rpx = 25 * 0.42 = 10.5 px (~2213 x 2788 offscreen canvas)
+const backdropCache = new WeakMap();
+
+function getTerrainBackdrop(w) {
+  let cv = backdropCache.get(w);
+  if (cv) return cv;
+  const W = w.raw.width, H = w.raw.height;
+  const s = BACKDROP_SCALE;
+  cv = document.createElement("canvas");
+  cv.width = Math.ceil(W * s);
+  cv.height = Math.ceil(H * s);
+  const bctx = cv.getContext("2d");
+  bctx.setTransform(s, 0, 0, s, 0, 0);
+  const { grid } = w;
+  const R = grid.R;
+  const grow = (R + 0.7 / s) / R;
+  const K = grid.corners.map(([x, y]) => [x * grow, y * grow]);
+  const landCells = [];
+  for (let i = 0; i < grid.size; i++) {
+    if (w.water[i]) continue;
+    landCells.push(i);
+    const x = grid.cx(i), y = grid.cy(i);
+    bctx.beginPath();
+    bctx.moveTo(x + K[0][0], y + K[0][1]);
+    for (let k = 1; k < 6; k++) bctx.lineTo(x + K[k][0], y + K[k][1]);
+    bctx.fillStyle = css(w.terrainColors[i]);
+    bctx.fill();
+  }
+  drawTerrainGlyphs(bctx, landCells, w, { Rpx: R * s, s, lod: lodFor(R * s) });
+  backdropCache.set(w, cv);
+  return cv;
+}
+
 export function drawStatic(ctx, vp, w, opts) {
   const { grid } = w;
   const { s, dpr } = vp;
@@ -162,19 +198,35 @@ export function drawStatic(ctx, vp, w, opts) {
   lap("water");
 
   const villageActive = !!(opts.villages && opts.villages.ready() && Rpx >= VILLAGE_MIN_RPX);
+  const useBackdrop = (!!opts.lens && !!opts.lensBlend) || (!opts.lens && Rpx <= 18);
 
-  // 2. Land tiles (when village polygons are active under a lens, paint base terrain underneath so township
-  //    hex colors do not bleed behind semi-transparent village polygons).
+  // 2. Land tiles (or pre-baked Civ terrain backdrop + translucent election color overlay).
   upTo(Z.LAND);
-  if (villageActive && opts.lens) {
+  if (useBackdrop) {
+    // Blit pre-baked Civ terrain (forests, hills, mountains at original Civ proportion) in one fast call.
+    ctx.drawImage(getTerrainBackdrop(w), 0, 0, W, H);
+    if (opts.lens && !villageActive) {
+      // Small hexes only paint translucent party/metric color on top; no per-hex sprite redraw!
+      const pal = w.lensColors || w.colors;
+      const { owner } = w.raw;
+      ctx.save();
+      ctx.globalAlpha = 0.56;
+      for (const i of cells) {
+        if (w.water[i] || owner[i] < 0) continue;
+        const x = grid.cx(i), y = grid.cy(i);
+        ctx.beginPath();
+        ctx.moveTo(x + K[0][0], y + K[0][1]);
+        for (let k = 1; k < 6; k++) ctx.lineTo(x + K[k][0], y + K[k][1]);
+        ctx.fillStyle = pal[i];
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  } else if (villageActive && opts.lens) {
+    // Solid village mode: skip painting township hexes underneath; village polygons paint opaque fills.
     for (const i of cells) {
-      if (w.water[i]) continue;
-      const x = grid.cx(i), y = grid.cy(i);
-      ctx.beginPath();
-      ctx.moveTo(x + K[0][0], y + K[0][1]);
-      for (let k = 1; k < 6; k++) ctx.lineTo(x + K[k][0], y + K[k][1]);
-      ctx.fillStyle = css(w.terrainColors[i]);
-      ctx.fill();
+      if (w.water[i] || w.raw.owner[i] >= 0) continue;
+      tile(i);
     }
   } else {
     for (const i of cells) if (!w.water[i]) tile(i);
@@ -200,10 +252,11 @@ export function drawStatic(ctx, vp, w, opts) {
     ctx.stroke();
   }
 
-  // 4. Biome + relief glyphs (terrain view, or softly visible when semi-transparent terrain overlay is on).
+  // 4. Live high-LOD terrain glyphs only in close-up pure terrain view (never re-drawn on election lenses);
+  //    village polygons overlay cleanly here when zoomed in.
   lap("grid");
   upTo(Z.GLYPHS);
-  if ((!opts.lens || opts.lensBlend) && Rpx > GLYPHS_MIN_RPX) drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod });
+  if (!opts.lens && !useBackdrop && Rpx > GLYPHS_MIN_RPX) drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod });
   if (villageActive) opts.villages.draw(ctx, vp, opts);
   lap("glyphs");
 

@@ -146,23 +146,27 @@ export function createVillageLayer() {
       const v = vs[i];
       const b = v.bbox;
       if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
-      ctx.beginPath();
-      for (const ring of v.rings) {
-        ctx.moveTo(ring[0], ring[1]);
-        for (let k = 2; k < ring.length; k += 2) ctx.lineTo(ring[k], ring[k + 1]);
-        ctx.closePath();
+      let path = v._path;
+      if (!path) {
+        path = new Path2D();
+        for (const ring of v.rings) {
+          path.moveTo(ring[0], ring[1]);
+          for (let k = 2; k < ring.length; k += 2) path.lineTo(ring[k], ring[k + 1]);
+          path.closePath();
+        }
+        v._path = path;
       }
       if (lens) {
         ctx.globalAlpha = fillAlpha;
         ctx.fillStyle = fillForVillage(v, evMap[v.id], {
           lens, partyColor, campMode, allySet, campMayorMap, stops, scaleFn,
         });
-        ctx.fill("evenodd");
+        ctx.fill(path, "evenodd");
       }
       ctx.globalAlpha = 1;
       ctx.strokeStyle = lens ? "rgba(15,12,8,.38)" : "rgba(255,244,218,.26)";
       ctx.lineWidth = strokeW;
-      ctx.stroke();
+      ctx.stroke(path);
     }
     ctx.restore();
   }

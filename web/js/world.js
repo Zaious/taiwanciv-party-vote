@@ -219,11 +219,13 @@ export function updateStateElectionColors(w, el) {
 
 // Sets w.rgb / w.colors for the terrain view (lens = null) or a lens. `band` = [t0, t1] in normalised lens
 // units (0..1 along the ramp): cells whose value falls outside it are dimmed, and w.dim[i] is set.
-// When `blend` is true, the lens color is overlaid semi-transparently onto the Civ terrain so mountains,
-// forests and relief stay legible underneath.
+// When `blend` is true, map.js blits the pre-baked Civ terrain backdrop underneath and draws the lens
+// colors translucently on top (so terrain art is never re-stamped per small hex); w.rgb still holds
+// the blended color for the minimap.
 export function applyLens(w, lens, band = null, blend = true) {
   const n = w.grid.size;
   const rgb = new Array(n);
+  const lensRgb = lens ? new Array(n) : null;
   const dim = new Uint8Array(n);
   if (!lens) {
     for (let i = 0; i < n; i++) rgb[i] = w.terrainColors[i];
@@ -235,24 +237,27 @@ export function applyLens(w, lens, band = null, blend = true) {
       const base = w.terrainColors[i];
       if (owner[i] < 0) {
         rgb[i] = w.water[i] ? base : shade(desaturate(base, 0.7), -0.2);
+        lensRgb[i] = rgb[i];
         continue;
       }
       const v = lens.values[i];
       const tv = v == null ? null : t(v);
       let c = tv == null ? NO_DATA : rampColor(stops, tv);
       if (band && (tv == null || tv < band[0] || tv > band[1])) {
-        // Out of band: mostly grey, pushed toward a cool slate so it recedes like fog rather than turning muddy.
         c = mix(desaturate(c, 0.92), DIM_RGB, 0.66);
         dim[i] = 1;
-      } else if (blend) {
-        c = mix(base, c, 0.56);
+        lensRgb[i] = c;
+        rgb[i] = shade(c, w.shadeK[i] * 0.6);
+      } else {
+        lensRgb[i] = shade(c, w.shadeK[i] * 0.45);
+        rgb[i] = shade(blend ? mix(base, c, 0.56) : c, w.shadeK[i] * (blend ? 0.5 : 0.6));
       }
-      rgb[i] = shade(c, w.shadeK[i] * (blend ? 0.5 : 0.6));
     }
   }
   w.rgb = rgb;
   w.dim = band ? dim : null;
   w.colors = rgb.map((c) => css(c));
+  w.lensColors = lensRgb ? lensRgb.map((c) => css(c)) : null;
 }
 
 // --- state labels ---------------------------------------------------------------------------------------------
