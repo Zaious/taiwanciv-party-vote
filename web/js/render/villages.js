@@ -160,6 +160,23 @@ export function createVillageLayer() {
       if (!m || !m.electorate) return NO_DATA_FILL;
       return css(rampColor(stops, scaleFn(m.ballots / m.electorate)));
     }
+    if (id === "pr_winner") {
+      const pr = rec.pr;
+      if (!pr || !pr.valid) return NO_DATA_FILL;
+      const sorted = foldCounts(pr.by_party, { county: v.c, isMayor: false, campMode, allySet, campMayorMap });
+      if (!sorted.length || sorted[0][1] <= 0) return NO_DATA_FILL;
+      const margin = (sorted[0][1] - (sorted[1]?.[1] || 0)) / pr.valid;
+      const pid = sorted[0][0];
+      const baseHex = pid === "ally" ? ALLY_COLOR : (partyColor.get(pid) || "#8b78b8");
+      return shadeByMargin(baseHex, margin);
+    }
+    if (id === "pr_third_share") {
+      const pr = rec.pr;
+      if (!pr || !pr.valid) return NO_DATA_FILL;
+      const bp = pr.by_party || {};
+      const vSum = Object.entries(bp).reduce((s, [pid, n]) => (pid === "kmt" || pid === "dpp" ? s : s + n), 0);
+      return css(rampColor(stops, scaleFn(vSum / pr.valid)));
+    }
     if (id === "council_winner") {
       const c = rec.c;
       if (!c || !c.valid) return NO_DATA_FILL;
@@ -198,7 +215,8 @@ export function createVillageLayer() {
       return css(rampColor(stops, scaleFn(vSum / c.valid)));
     }
     if (id === "split_bivar") {
-      const m = rec.m, c = rec.c;
+      const isNat = rawElection?.kind === "national";
+      const m = rec.m, c = isNat ? rec.pr : rec.c;
       if (!m || !c || !m.valid || !c.valid) return NO_DATA_FILL;
       const ms = foldCounts(m.by_party, { county: v.c, isMayor: true, campMode, allySet, campMayorMap });
       const cs = foldCounts(c.by_party, { county: v.c, isMayor: false, campMode, allySet, campMayorMap });
@@ -209,10 +227,12 @@ export function createVillageLayer() {
       const idx = mw === kmtKey ? (cw === kmtKey ? 0 : 1) : mw === dppKey ? (cw === dppKey ? 3 : 2) : 4;
       return lens.categories?.[idx]?.color || NO_DATA_FILL;
     }
-    if (id === "split_kmt" || id === "split_dpp") {
-      const m = rec.m, c = rec.c;
+    if (id === "split_kmt" || id === "split_dpp" || id === "split_tpp" || id === "split_leg_kmt" || id === "split_leg_dpp") {
+      const isNat = rawElection?.kind === "national";
+      const usePr = isNat && (id === "split_kmt" || id === "split_dpp" || id === "split_tpp");
+      const m = rec.m, c = usePr ? rec.pr : rec.c;
       if (!m || !c || !m.valid || !c.valid) return NO_DATA_FILL;
-      const basePid = id === "split_kmt" ? "kmt" : "dpp";
+      const basePid = (id === "split_kmt" || id === "split_leg_kmt") ? "kmt" : id === "split_tpp" ? "tpp" : "dpp";
       const key = allySet.size >= 2 && allySet.has(basePid) ? "ally" : basePid;
       const mMap = new Map(foldCounts(m.by_party, { county: v.c, isMayor: true, campMode, allySet, campMayorMap }));
       const cMap = new Map(foldCounts(c.by_party, { county: v.c, isMayor: false, campMode, allySet, campMayorMap }));
@@ -323,13 +343,20 @@ export function createVillageLayer() {
       return `<div class="tt-vsec"><div class="tt-vhead">${label}（有效票 ${int(r.valid)}${turn}）</div>${top}</div>`;
     };
 
+    const isNat = rawElection?.kind === "national";
     let body = "";
     if (rec) {
-      body = fmtRace("縣市長", rec.m, true) + fmtRace("議員", rec.c, false);
+      if (isNat) {
+        body = fmtRace("總統", rec.m, true)
+          + fmtRace("不分區政黨票", rec.pr, false)
+          + fmtRace("區域立委", rec.c, false);
+      } else {
+        body = fmtRace("縣市長", rec.m, true) + fmtRace("議員", rec.c, false);
+      }
     } else if (multi) {
       body = `<div class="tt-note muted">跨多村里共設投開票所（第 ${esc(multi.station)} 所），中選會未公布單村拆票，故不拆分估算。</div>`;
     } else {
-      body = `<div class="tt-note muted">2021 圖資村里代碼在 2026 中選會名冊無對應（可能已裁併或改碼）。</div>`;
+      body = `<div class="tt-note muted">2021 圖資村里代碼在 ${activeYear} 中選會名冊無對應（可能已裁併或改碼）。</div>`;
     }
     return `<div class="tt-title">${esc(v.county)} ${esc(v.town)} ${esc(v.name)}</div>
       <div class="tt-sub muted">村里代碼 ${esc(v.id)} · ${campMode ? "陣營版" : "嚴格版"}</div>${body}`;
@@ -339,6 +366,7 @@ export function createVillageLayer() {
     if (!panelEl || !v || !ev) return;
     const rec = ev.villages[v.id];
     const multi = !rec ? multiByVill?.get(v.id) : null;
+    const isNat = rawElection?.kind === "national";
     const idx = partyIndex(viewElection || rawElection);
     const allySet = alliance.length >= 2 ? new Set(alliance) : new Set();
     const campMayorMap = campMode ? buildCampMayorMap(rawElection) : null;
@@ -355,16 +383,24 @@ export function createVillageLayer() {
       allySet.size >= 2 ? `聯盟：${alliance.map((id) => pOf(id).short).join("＋")}` : null,
     ].filter(Boolean).join(" · ");
 
+    const mLabel = isNat ? "總統" : "縣市長";
+    const sLabel = isNat ? "政黨票" : "議員";
+    const mShort = isNat ? "總" : "長";
+    const sShort = isNat ? "政" : "議";
+
     let bodyHtml = "";
     if (rec) {
       const mMap = foldMap(rec.m?.by_party, true);
-      const cMap = foldMap(rec.c?.by_party, false);
+      const sSrc = isNat ? rec.pr : rec.c;
+      const cMap = foldMap(sSrc?.by_party, false);
+      const legMap = isNat ? foldMap(rec.c?.by_party, false) : null;
       const mv = rec.m?.valid || 0;
-      const cv = rec.c?.valid || 0;
-      const allPids = [...new Set([...mMap.keys(), ...cMap.keys()])]
+      const cv = sSrc?.valid || 0;
+      const legv = isNat ? (rec.c?.valid || 0) : 0;
+      const allPids = [...new Set([...mMap.keys(), ...cMap.keys(), ...(legMap ? legMap.keys() : [])])]
         .sort((a, b) => ((mMap.get(b) || 0) + (cMap.get(b) || 0)) - ((mMap.get(a) || 0) + (cMap.get(a) || 0)));
 
-      // Village-level Mayor vs Council comparison table
+      // Village-level comparison table
       const geoid8 = `${v.c}${v.d}`;
       const nomNotes = [];
       const sumRows = allPids.map((pid) => {
@@ -372,41 +408,44 @@ export function createVillageLayer() {
         const cs = cv > 0 ? (cMap.get(pid) || 0) / cv : null;
         const diff = ms != null && cs != null ? ms - cs : null;
         const cls = diff == null ? "" : diff > 0.005 ? "pos" : diff < -0.005 ? "neg" : "";
-        const nw = (pid === "kmt" || pid === "dpp" || pid === "tpp") ? nominationStatus(rawElection, geoid8, pid) : null;
+        const nw = !isNat && (pid === "kmt" || pid === "dpp" || pid === "tpp") ? nominationStatus(rawElection, geoid8, pid) : null;
         if (nw && (ms || 0) > 0.05) nomNotes.push(`${pOf(pid).short}：${nw.text}`);
         const warnMark = nw ? ` <span class="nom-warn" title="${esc(nw.text)}">⚠</span>` : "";
+        const legCol = isNat ? `<td class="num">${pct(legMap.get(pid) || 0, legv)}</td>` : "";
         return `<tr>
           <td>${partyChip(pOf(pid))}${warnMark}</td>
           <td class="num">${pct(mMap.get(pid) || 0, mv)}</td>
           <td class="num">${pct(cMap.get(pid) || 0, cv)}</td>
           <td class="num vp-diff ${cls}">${signedPp(diff)}</td>
+          ${legCol}
         </tr>`;
       }).join("");
 
       // Per-station split-ticket breakdown (top 2 parties of this village shown side-by-side per station)
       const focusPids = allPids.slice(0, 2);
       const stList = rec.s || [];
-      const stHeader = focusPids.map((pid) => `<th class="num">${esc(pOf(pid).short)}<br><small>長／議／差</small></th>`).join("");
+      const stHeader = focusPids.map((pid) => `<th class="num">${esc(pOf(pid).short)}<br><small>${mShort}／${sShort}／差</small></th>`).join("");
       const stRows = stList.map((st) => {
         const sm = foldMap(st.m, true);
-        const sc = foldMap(st.c, false);
+        const sc = foldMap(isNat ? st.pr : st.c, false);
+        const stSv = isNat ? (st.prv || 0) : (st.cv || 0);
         const cols = focusPids.map((pid) => {
           const ms = st.mv > 0 ? (sm.get(pid) || 0) / st.mv : null;
-          const cs = st.cv > 0 ? (sc.get(pid) || 0) / st.cv : null;
+          const cs = stSv > 0 ? (sc.get(pid) || 0) / stSv : null;
           const diff = ms != null && cs != null ? ms - cs : null;
           const cls = diff == null ? "" : diff > 0.005 ? "pos" : diff < -0.005 ? "neg" : "";
-          return `<td class="num">${pct(sm.get(pid) || 0, st.mv)} / ${pct(sc.get(pid) || 0, st.cv)}<br><span class="vp-diff ${cls}">${signedPp(diff)} pp</span></td>`;
+          return `<td class="num">${pct(sm.get(pid) || 0, st.mv)} / ${pct(sc.get(pid) || 0, stSv)}<br><span class="vp-diff ${cls}">${signedPp(diff)} pp</span></td>`;
         }).join("");
-        return `<tr><td><b>#${esc(st.no)}</b><br><small class="muted">${int(st.mv)} / ${int(st.cv)}票</small></td>${cols}</tr>`;
+        return `<tr><td><b>#${esc(st.no)}</b><br><small class="muted">${int(st.mv)} / ${int(stSv)}票</small></td>${cols}</tr>`;
       }).join("");
 
-      const turnM = rec.m?.electorate ? `縣市長投票率 <b>${pct(rec.m.ballots, rec.m.electorate)}</b>（有效票 ${int(mv)}）` : "";
-      const turnC = rec.c?.electorate ? `議員投票率 <b>${pct(rec.c.ballots, rec.c.electorate)}</b>（有效票 ${int(cv)}）` : "";
+      const turnM = rec.m?.electorate ? `${mLabel}投票率 <b>${pct(rec.m.ballots, rec.m.electorate)}</b>（有效票 ${int(mv)}）` : "";
+      const turnC = sSrc?.electorate ? `${sLabel}投票率 <b>${pct(sSrc.ballots, sSrc.electorate)}</b>（有效票 ${int(cv)}）` : "";
       bodyHtml = `
         <section class="cp-sec">
-          <h3>村里彙總：縣市長 vs 議員（差值＝縣市長 − 議員，百分點）</h3>
+          <h3>村里彙總：${mLabel} vs ${sLabel}（差值＝${mLabel} − ${sLabel}，百分點）</h3>
           <table class="el-table vp-table">
-            <thead><tr><th>政黨</th><th class="num">縣市長</th><th class="num">議員</th><th class="num">差 (pp)</th></tr></thead>
+            <thead><tr><th>政黨</th><th class="num">${mLabel}</th><th class="num">${sLabel}</th><th class="num">差 (pp)</th>${isNat ? `<th class="num">區域立委</th>` : ""}</tr></thead>
             <tbody>${sumRows}</tbody>
           </table>
           <p class="muted el-facts">${[turnM, turnC].filter(Boolean).join(" · ")}</p>
@@ -415,16 +454,17 @@ export function createVillageLayer() {
         <section class="cp-sec">
           <h3>各投開票所分票明細（共 ${stList.length} 所）</h3>
           ${stList.length ? `<table class="el-table vp-st-table">
-            <thead><tr><th>所別<br><small>有效票 長/議</small></th>${stHeader}</tr></thead>
+            <thead><tr><th>所別<br><small>有效票 ${mShort}/${sShort}</small></th>${stHeader}</tr></thead>
             <tbody>${stRows}</tbody>
           </table>` : `<p class="muted">無單所資料。</p>`}
-          <p class="muted vp-caveat">註：投開票所彙總屬於區位推論，非個人層級分票；若某政黨在該議員選區未提名或提名不足，差值會被拉大。</p>
+          <p class="muted vp-caveat">註：投開票所彙總屬於區位推論，非個人層級分票${isNat ? "；總統與政黨票皆為全國單一選區，無提名不足雜訊。" : "；若某政黨在該議員選區未提名或提名不足，差值會被拉大。"}</p>
         </section>`;
     } else if (multi) {
       const mMap = foldMap(multi.m?.by_party, true);
-      const cMap = foldMap(multi.c?.by_party, false);
+      const sSrc = isNat ? multi.pr : multi.c;
+      const cMap = foldMap(sSrc?.by_party, false);
       const mv = multi.m?.valid || 0;
-      const cv = multi.c?.valid || 0;
+      const cv = sSrc?.valid || 0;
       const allPids = [...new Set([...mMap.keys(), ...cMap.keys()])];
       const rows = allPids.map((pid) => `<tr>
         <td>${partyChip(pOf(pid))}</td>
@@ -434,7 +474,7 @@ export function createVillageLayer() {
       bodyHtml = `<section class="cp-sec">
         <h3>跨多村里共設投開票所（第 ${esc(multi.station)} 所）</h3>
         <p class="muted">中選會將多個村里合併於同一所計票（代碼：${multi.villages.map((x) => `<code>${esc(x)}</code>`).join("、")}），本專案不拆分估算，以下為該所合併得票：</p>
-        <table class="el-table"><thead><tr><th>政黨</th><th class="num">縣市長</th><th class="num">議員</th></tr></thead><tbody>${rows}</tbody></table>
+        <table class="el-table"><thead><tr><th>政黨</th><th class="num">${mLabel}</th><th class="num">${sLabel}</th></tr></thead><tbody>${rows}</tbody></table>
       </section>`;
     } else {
       bodyHtml = `<section class="cp-sec"><p class="muted">此 2021 圖資村里代碼（<code>${esc(v.id)}</code>）在 ${activeYear} 中選會名冊中無對應（可能於該屆與 2021 年間裁併或改碼），不估算補值。</p></section>`;

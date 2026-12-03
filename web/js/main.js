@@ -70,7 +70,9 @@ async function main() {
   ]);
   let lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
   let rawElection = initialRawElection;
-  const availableYears = (yearsIndex?.years || []).map((y) => y.year);
+  const yearMetaList = yearsIndex?.years || [];
+  const yearMetaByYear = new Map(yearMetaList.map((y) => [y.year, y]));
+  const availableYears = yearMetaList.map((y) => y.year);
   const defaultYear = yearsIndex?.default_year || rawElection?.year || 2026;
   const yearCache = new Map();
   if (rawElection) yearCache.set(defaultYear, { rawElection, lensFile });
@@ -78,7 +80,7 @@ async function main() {
   let election = resolveElection(rawElection, { campMode: false, alliance: [], states });
   const w = prepareWorld(world, cities, { resources, election });
   const state = {
-    cities, year: defaultYear, lens: null, band: null, lensBlend: true, compare: false, compareMode: "split",
+    cities, year: defaultYear, lens: null, band: null, lensBlend: true, compare: false, compareMode: "council",
     showBubbles: false, campMode: false, alliance: [],
     hoverCell: -1, selectedCity: null, selectedState: null, selectedVillage: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
@@ -204,18 +206,23 @@ async function main() {
     cache.key = cacheKey();
     lastFullMs = performance.now() - t0;
     if (state.compare && rightCanvas) {
-      const prevYear = rawElection?.prev_year || null;
-      const prevBundle = state.compareMode === "prev" && prevYear ? yearCache.get(prevYear) : null;
-      let rightLens = lensById.get("council_dist_winner") || lensById.get("council_winner") || null;
+      const cm = state.compareMode || "council";
+      const targetYear = cm.startsWith("year:") ? Number(cm.slice(5)) : null;
+      const otherBundle = targetYear ? yearCache.get(targetYear) : null;
+      let rightLens = null;
       let rightRawElection = rawElection;
       let restoreStateColors = false;
-      if (prevBundle) {
-        rightRawElection = prevBundle.rawElection;
-        const prevResolved = resolveElection(rightRawElection, { campMode: state.campMode, alliance: state.alliance, states });
-        applyElectionToLenses(prevBundle.lensFile, rightRawElection, w, { campMode: state.campMode, alliance: state.alliance });
-        rightLens = prevBundle.lensFile.lenses.find((l) => l.id === "mayor_winner") || null;
-        updateStateElectionColors(w, prevResolved);
+      if (otherBundle) {
+        rightRawElection = otherBundle.rawElection;
+        const otherResolved = resolveElection(rightRawElection, { campMode: state.campMode, alliance: state.alliance, states });
+        applyElectionToLenses(otherBundle.lensFile, rightRawElection, w, { campMode: state.campMode, alliance: state.alliance });
+        rightLens = otherBundle.lensFile.lenses.find((l) => l.id === "mayor_winner") || null;
+        updateStateElectionColors(w, otherResolved);
         restoreStateColors = true;
+      } else if (cm === "pr" && lensById.has("pr_winner")) {
+        rightLens = lensById.get("pr_winner");
+      } else {
+        rightLens = lensById.get("council_dist_winner") || lensById.get("council_winner") || null;
       }
       if (rightCache.cv.width !== W || rightCache.cv.height !== H) {
         rightCache.cv.width = W;
@@ -224,7 +231,7 @@ async function main() {
       applyLens(w, rightLens, null, state.lensBlend);
       drawStatic(rightCctx, vp, w, {
         lens: rightLens, lensBlend: state.lensBlend, campMode: state.campMode, alliance: state.alliance,
-        rawElection: rightRawElection, villages: prevBundle ? null : villages,
+        rawElection: rightRawElection, villages: otherBundle ? null : villages,
         showResources: false, resourceFilter: null, selectedCity: null, hits: {},
         layers: staticLayers, app,
       });
@@ -711,18 +718,65 @@ async function main() {
 
   const compareBtn = document.getElementById("btn-compare");
   const cmpLeftLabel = document.getElementById("cmp-left-label");
-  const cmpRightLabel = document.getElementById("cmp-right-label");
-  const cmpModeBtn = document.getElementById("btn-cmp-mode");
+  const cmpRightSelect = document.getElementById("cmp-right-select");
+  const cmpWarnEl = document.getElementById("cmp-warn");
+
+  function normalizeCompareMode(mode) {
+    const isNat = rawElection?.kind === "national";
+    if (mode === "prev") {
+      const py = rawElection?.prev_year;
+      return py ? `year:${py}` : (isNat ? "pr" : "council");
+    }
+    if (mode === "split") return isNat ? "pr" : "council";
+    if (mode === "pr") return isNat ? "pr" : "council";
+    if (mode === "council") return "council";
+    if (typeof mode === "string" && mode.startsWith("year:")) {
+      const y = Number(mode.slice(5));
+      if (availableYears.includes(y) && y !== state.year) return `year:${y}`;
+    }
+    if (/^\d{4}$/.test(String(mode || ""))) {
+      const y = Number(mode);
+      if (availableYears.includes(y) && y !== state.year) return `year:${y}`;
+    }
+    return isNat ? "pr" : "council";
+  }
 
   function syncCompareLabels() {
-    const prevYear = rawElection?.prev_year || null;
-    if (state.compareMode === "prev" && !prevYear) state.compareMode = "split";
-    const isPrev = state.compareMode === "prev" && prevYear;
-    if (cmpLeftLabel) cmpLeftLabel.textContent = `左：${state.year} 縣市長最高票`;
-    if (cmpRightLabel) cmpRightLabel.textContent = isPrev ? `右：${prevYear} 縣市長最高票` : `右：${state.year} 議員選區版圖`;
-    if (cmpModeBtn) {
-      cmpModeBtn.hidden = !prevYear;
-      cmpModeBtn.textContent = isPrev ? "切換：市長 vs 議員" : `切換：跨屆（${state.year} vs ${prevYear}）`;
+    const isNat = rawElection?.kind === "national";
+    state.compareMode = normalizeCompareMode(state.compareMode);
+    if (cmpLeftLabel) {
+      cmpLeftLabel.textContent = `左：${state.year} ${isNat ? "總統最高票" : "縣市長最高票"}`;
+    }
+    if (cmpRightSelect) {
+      const sameDayOpts = isNat
+        ? [
+            `<option value="pr">${state.year} 不分區政黨票</option>`,
+            `<option value="council">${state.year} 區域立委（73 選區）</option>`,
+          ]
+        : [
+            `<option value="council">${state.year} 議員選區版圖</option>`,
+          ];
+      const otherYearOpts = [...yearMetaList]
+        .reverse()
+        .filter((y) => y.year !== state.year)
+        .map((y) => {
+          const tag = y.kind === "national" ? "總統最高票" : "縣市長最高票";
+          return `<option value="year:${y.year}">${y.year} ${tag}</option>`;
+        });
+      cmpRightSelect.innerHTML = `
+        <optgroup label="同屆不同票">${sameDayOpts.join("")}</optgroup>
+        ${otherYearOpts.length ? `<optgroup label="跨屆對照（任選年份）">${otherYearOpts.join("")}</optgroup>` : ""}`;
+      cmpRightSelect.value = state.compareMode;
+    }
+    if (cmpWarnEl) {
+      let showWarn = false;
+      if (state.compareMode.startsWith("year:")) {
+        const ry = Number(state.compareMode.slice(5));
+        const rKind = yearMetaByYear.get(ry)?.kind || "local";
+        const lKind = rawElection?.kind || "local";
+        if (rKind !== lKind) showWarn = true;
+      }
+      cmpWarnEl.hidden = !showWarn;
     }
   }
 
@@ -739,16 +793,18 @@ async function main() {
   }
 
   async function setCompareMode(mode) {
-    const prevYear = rawElection?.prev_year || null;
-    const next = mode === "prev" && prevYear ? "prev" : "split";
+    const next = normalizeCompareMode(mode);
     state.compareMode = next;
-    if (next === "prev" && prevYear) await loadYearBundle(prevYear);
+    if (next.startsWith("year:")) {
+      const y = Number(next.slice(5));
+      await loadYearBundle(y);
+    }
     syncCompareLabels();
     cache.key = "";
     requestDraw();
     url.schedule();
   }
-  if (cmpModeBtn) cmpModeBtn.onclick = () => setCompareMode(state.compareMode === "prev" ? "split" : "prev");
+  if (cmpRightSelect) cmpRightSelect.onchange = () => setCompareMode(cmpRightSelect.value);
 
   function setCompare(on) {
     const next = !!on;
@@ -771,8 +827,10 @@ async function main() {
         syncBlendBtn();
       }
     }
-    if (next && state.compareMode === "prev" && rawElection?.prev_year) {
-      loadYearBundle(rawElection.prev_year).then(() => { cache.key = ""; requestDraw(); });
+    state.compareMode = normalizeCompareMode(state.compareMode);
+    if (next && state.compareMode.startsWith("year:")) {
+      const ry = Number(state.compareMode.slice(5));
+      loadYearBundle(ry).then(() => { cache.key = ""; requestDraw(); });
     }
     syncCompareLabels();
     resize();
@@ -787,8 +845,14 @@ async function main() {
   function renderYearBar() {
     if (!yearBarEl || availableYears.length < 2) return;
     yearBarEl.hidden = false;
-    yearBarEl.innerHTML = availableYears
-      .map((y) => `<button type="button" class="year-btn${y === state.year ? " active" : ""}" data-year="${y}" aria-pressed="${y === state.year}"${yearLoading ? " disabled" : ""}>${y}</button>`)
+    yearBarEl.innerHTML = yearMetaList
+      .map((meta) => {
+        const y = meta.year;
+        const isNat = meta.kind === "national";
+        const tag = isNat ? "總統" : "地方";
+        const tip = isNat ? `${y} 總統・政黨票・區域立委` : `${y} 九合一地方選舉（縣市長・議員）`;
+        return `<button type="button" class="year-btn${isNat ? " is-national" : ""}${y === state.year ? " active" : ""}" data-year="${y}" title="${tip}" aria-pressed="${y === state.year}"${yearLoading ? " disabled" : ""}>${y}<small>${tag}</small></button>`;
+      })
       .join("");
   }
   if (yearBarEl) {
@@ -826,8 +890,10 @@ async function main() {
     state.lens = nextLens;
     state.band = null;
     villages.setYear(target, () => { cache.key = ""; requestDraw(); }, rawElection?.prev_year || null);
-    if (state.compare && state.compareMode === "prev" && rawElection?.prev_year) {
-      await loadYearBundle(rawElection.prev_year);
+    state.compareMode = normalizeCompareMode(state.compareMode);
+    if (state.compare && state.compareMode.startsWith("year:")) {
+      const ry = Number(state.compareMode.slice(5));
+      await loadYearBundle(ry);
     }
     syncCompareLabels();
     renderYearBar();
@@ -1777,8 +1843,14 @@ async function main() {
     },
   });
   url.register("cmp", {
-    get: () => (state.compare && state.compareMode === "prev" ? "prev" : null),
-    set: (v) => { if (v === "prev") setCompareMode("prev"); },
+    get: () => {
+      if (!state.compare) return null;
+      const cm = state.compareMode;
+      const def = rawElection?.kind === "national" ? "pr" : "council";
+      if (!cm || cm === def) return null;
+      return cm.startsWith("year:") ? cm.slice(5) : cm;
+    },
+    set: (v) => { if (v) setCompareMode(v); },
   });
   url.register("solid", {
     get: () => (state.lensBlend ? null : "1"),

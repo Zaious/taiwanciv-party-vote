@@ -146,13 +146,18 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
   const { owner, county: cellCounty, counties } = w.raw;
   const n = owner.length;
   const towns = rawElection.townships;
+  const isNat = rawElection.kind === "national";
   const lMayorWin = lensFile.lenses.find((l) => l.id === "mayor_winner");
   const lMayorMargin = lensFile.lenses.find((l) => l.id === "mayor_margin");
+  const lPrWin = lensFile.lenses.find((l) => l.id === "pr_winner");
   const lCouncilWin = lensFile.lenses.find((l) => l.id === "council_winner");
   const lCouncilDistWin = lensFile.lenses.find((l) => l.id === "council_dist_winner");
   const lSplitBiv = lensFile.lenses.find((l) => l.id === "split_bivar");
   const lSplitKmt = lensFile.lenses.find((l) => l.id === "split_kmt");
   const lSplitDpp = lensFile.lenses.find((l) => l.id === "split_dpp");
+  const lSplitTpp = lensFile.lenses.find((l) => l.id === "split_tpp");
+  const lSplitLegKmt = lensFile.lenses.find((l) => l.id === "split_leg_kmt");
+  const lSplitLegDpp = lensFile.lenses.find((l) => l.id === "split_leg_dpp");
 
   const modeLabel = [
     campMode ? "陣營版" : "嚴格版",
@@ -162,6 +167,8 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
   const vMW = lMayorWin ? new Array(n).fill(null) : null;
   const iMW = lMayorWin ? new Array(n).fill(null) : null;
   const vMM = lMayorMargin ? new Array(n).fill(null) : null;
+  const vPW = lPrWin ? new Array(n).fill(null) : null;
+  const iPW = lPrWin ? new Array(n).fill(null) : null;
   const vCW = lCouncilWin ? new Array(n).fill(null) : null;
   const iCW = lCouncilWin ? new Array(n).fill(null) : null;
   const vCDW = lCouncilDistWin ? new Array(n).fill(null) : null;
@@ -169,6 +176,9 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
   const vSB = lSplitBiv ? new Array(n).fill(null) : null;
   const vSK = lSplitKmt ? new Array(n).fill(null) : null;
   const vSD = lSplitDpp ? new Array(n).fill(null) : null;
+  const vST = lSplitTpp ? new Array(n).fill(null) : null;
+  const vSLK = lSplitLegKmt ? new Array(n).fill(null) : null;
+  const vSLD = lSplitLegDpp ? new Array(n).fill(null) : null;
 
   const intensityOf = (margin) => 0.36 + 0.64 * Math.min(1, Math.max(0, margin / 0.35));
   const cdMap = rawElection.council_districts || {};
@@ -176,6 +186,7 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
 
   const kmtKey = allySet.size >= 2 && allySet.has("kmt") ? "ally" : "kmt";
   const dppKey = allySet.size >= 2 && allySet.has("dpp") ? "ally" : "dpp";
+  const tppKey = allySet.size >= 2 && allySet.has("tpp") ? "ally" : "tpp";
 
   for (let i = 0; i < n; i++) {
     if (owner[i] < 0) continue;
@@ -186,8 +197,10 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     if (!tr) continue;
     const mRaw = campMode && tr.mc ? tr.mc : tr.m;
     const cRaw = campMode && tr.cc ? tr.cc : tr.c;
+    const prRaw = tr.pr || null;
     const mSorted = fold(mRaw);
     const cSorted = fold(cRaw);
+    const prSorted = prRaw ? fold(prRaw) : [];
     if (mSorted.length && mSorted[0][1] > 0) {
       const mMargin = tr.mv > 0 ? (mSorted[0][1] - (mSorted[1]?.[1] || 0)) / tr.mv : 0;
       if (vMW) {
@@ -195,6 +208,11 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
         iMW[i] = intensityOf(mMargin);
       }
       if (vMM && tr.mv > 0) vMM[i] = Math.round(mMargin * 10000) / 10000;
+    }
+    if (vPW && prSorted.length && prSorted[0][1] > 0) {
+      const pMargin = tr.prv > 0 ? (prSorted[0][1] - (prSorted[1]?.[1] || 0)) / tr.prv : 0;
+      vPW[i] = catIdx.has(prSorted[0][0]) ? catIdx.get(prSorted[0][0]) : otherIdx;
+      iPW[i] = intensityOf(pMargin);
     }
     if (vCW && cSorted.length && cSorted[0][1] > 0) {
       const cMargin = tr.cv > 0 ? (cSorted[0][1] - (cSorted[1]?.[1] || 0)) / tr.cv : 0;
@@ -212,16 +230,25 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
         iCDW[i] = intensityOf(dMargin);
       }
     }
-    if (vSB && mSorted.length && cSorted.length) {
-      const mw = mSorted[0][0], cw = cSorted[0][0];
-      if (mw === kmtKey) vSB[i] = cw === kmtKey ? 0 : 1;
-      else if (mw === dppKey) vSB[i] = cw === dppKey ? 3 : 2;
+    const secSorted = isNat ? prSorted : cSorted;
+    const secRaw = isNat ? prRaw : cRaw;
+    const secV = isNat ? tr.prv : tr.cv;
+    if (vSB && mSorted.length && secSorted.length) {
+      const mw = mSorted[0][0], sw = secSorted[0][0];
+      if (mw === kmtKey) vSB[i] = sw === kmtKey ? 0 : 1;
+      else if (mw === dppKey) vSB[i] = sw === dppKey ? 3 : 2;
       else vSB[i] = 4;
     }
-    if ((vSK || vSD) && tr.mv > 0 && tr.cv > 0) {
+    if ((vSK || vSD || vST) && tr.mv > 0 && secV > 0) {
+      const mObj = foldObj(mRaw), sObj = foldObj(secRaw);
+      if (vSK) vSK[i] = Math.round((((mObj[kmtKey] || 0) / tr.mv) - ((sObj[kmtKey] || 0) / secV)) * 10000) / 100;
+      if (vSD) vSD[i] = Math.round((((mObj[dppKey] || 0) / tr.mv) - ((sObj[dppKey] || 0) / secV)) * 10000) / 100;
+      if (vST) vST[i] = Math.round((((mObj[tppKey] || 0) / tr.mv) - ((sObj[tppKey] || 0) / secV)) * 10000) / 100;
+    }
+    if ((vSLK || vSLD) && tr.mv > 0 && tr.cv > 0) {
       const mObj = foldObj(mRaw), cObj = foldObj(cRaw);
-      if (vSK) vSK[i] = Math.round((((mObj[kmtKey] || 0) / tr.mv) - ((cObj[kmtKey] || 0) / tr.cv)) * 10000) / 100;
-      if (vSD) vSD[i] = Math.round((((mObj[dppKey] || 0) / tr.mv) - ((cObj[dppKey] || 0) / tr.cv)) * 10000) / 100;
+      if (vSLK) vSLK[i] = Math.round((((mObj[kmtKey] || 0) / tr.mv) - ((cObj[kmtKey] || 0) / tr.cv)) * 10000) / 100;
+      if (vSLD) vSLD[i] = Math.round((((mObj[dppKey] || 0) / tr.mv) - ((cObj[dppKey] || 0) / tr.cv)) * 10000) / 100;
     }
   }
 
@@ -234,13 +261,21 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     lMayorWin.note = `色相＝最高票政黨、深淺＝領先差距強度（淺＝激戰、深＝鐵票，目前：${modeLabel}）。`;
   }
   if (lMayorMargin) lMayorMargin.values = vMM;
+  if (lPrWin) {
+    lPrWin.categories = cats;
+    lPrWin.ramp = ramp;
+    lPrWin.domain = [0, cats.length - 1];
+    lPrWin.values = vPW;
+    lPrWin.intensity = iPW;
+    lPrWin.note = `全國不分區政黨票最高票政黨，深淺代表領先強度（目前：${modeLabel}）。`;
+  }
   if (lCouncilWin) {
     lCouncilWin.categories = cats;
     lCouncilWin.ramp = ramp;
     lCouncilWin.domain = [0, cats.length - 1];
     lCouncilWin.values = vCW;
     lCouncilWin.intensity = iCW;
-    lCouncilWin.note = `鄉鎮議員合計最高票政黨，深淺代表領先強度（目前：${modeLabel}）。`;
+    lCouncilWin.note = `${isNat ? "區域立委" : "鄉鎮議員"}合計最高票政黨，深淺代表領先強度（目前：${modeLabel}）。`;
   }
   if (lCouncilDistWin) {
     lCouncilDistWin.categories = cats;
@@ -248,11 +283,14 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     lCouncilDistWin.domain = [0, cats.length - 1];
     lCouncilDistWin.values = vCDW;
     lCouncilDistWin.intensity = iCDW;
-    lCouncilDistWin.note = `按 161 個一般議員選區彙總，色相＝最高票政黨、深淺＝該選區領先強度（目前：${modeLabel}）。`;
+    lCouncilDistWin.note = `按 ${isNat ? "73 個區域立委選區" : "一般議員選區"}彙總，色相＝最高票政黨、深淺＝該選區領先強度（目前：${modeLabel}）。`;
   }
   if (lSplitBiv) lSplitBiv.values = vSB;
   if (lSplitKmt) lSplitKmt.values = vSK;
   if (lSplitDpp) lSplitDpp.values = vSD;
+  if (lSplitTpp) lSplitTpp.values = vST;
+  if (lSplitLegKmt) lSplitLegKmt.values = vSLK;
+  if (lSplitLegDpp) lSplitLegDpp.values = vSLD;
 }
 
 /** A stacked horizontal bar of {party: n}, largest first; `title` per segment. */
@@ -308,7 +346,28 @@ export function councilHtml(election, code) {
     ? `<table class="el-table"><thead><tr><th>政黨</th><th>席次</th><th>得票</th><th>得票率</th></tr></thead><tbody>${votes.map(([id, v]) =>
       `<tr><td>${partyChip(partyOf(idx, id))}</td><td>${int(v.seats)}</td><td>${int(v.votes)}</td><td>${pct(v.share)}</td></tr>`).join("")}</tbody></table>`
     : "";
-  return `${seatBar(idx, seats, rec.seats)}<p class="el-verdict">${verdict}</p>${voteRows}`;
+  const distDetail = Array.isArray(rec.districts_detail) && rec.districts_detail.length
+    ? `<table class="el-table" style="margin-top:8px"><thead><tr><th>選區</th><th>當選人</th><th>政黨</th><th>得票率</th></tr></thead><tbody>${rec.districts_detail.map((d) =>
+      `<tr><td>${esc(d.name)}</td><td><b>${esc(d.winner.name)}</b></td><td>${partyChip(partyOf(idx, d.winner.party))}</td><td class="num">${pct(d.winner.share)}</td></tr>`
+    ).join("")}</tbody></table>`
+    : "";
+  return `${seatBar(idx, seats, rec.seats)}<p class="el-verdict">${election.kind === "national" ? `本縣市共 ${rec.seats} 席區域立委` : verdict}</p>${distDetail}${voteRows}`;
+}
+
+function prCountyHtml(election, code) {
+  const rec = election?.pr?.by_county?.[code];
+  if (!rec) return `<p class="muted">沒有這個縣市的不分區政黨票資料。</p>`;
+  const idx = partyIndex(election);
+  const rows = Object.entries(rec.by_party || {}).sort((a, b) => b[1].votes - a[1].votes).slice(0, 8);
+  const top = rows[0]?.[1]?.votes || 1;
+  const bars = rows.map(([pid, v]) => {
+    const p = partyOf(idx, pid);
+    return `<div class="cand">
+      <div class="cand-head"><span class="cand-name">${partyChip(p)}</span><span class="cand-pct">${pct(v.share)}</span></div>
+      <div class="cand-bar"><span style="width:${(100 * v.votes / top).toFixed(1)}%;background:${esc(p.color)}"></span></div>
+      <div class="cand-votes muted">${int(v.votes)} 票</div></div>`;
+  }).join("");
+  return `<div class="cands">${bars}</div><p class="muted el-facts">有效票 ${int(rec.valid)} · 投票率 <b>${pct(rec.turnout)}</b></p>`;
 }
 
 /** Panel sections for a county (statePanel / cityPanel). */
@@ -316,6 +375,13 @@ export function electionSections(election, code) {
   if (!election || !code) return [];
   const tag = election._mode?.campMode ? "（陣營版）" : "（嚴格版）";
   const yr = election.year || 2026;
+  if (election.kind === "national") {
+    return [
+      { title: `${yr} 總統選舉${tag}`, html: mayorHtml(election, code) },
+      { title: `${yr} 不分區政黨票`, html: prCountyHtml(election, code) },
+      { title: `${yr} 區域立委選舉${tag}`, html: councilHtml(election, code) },
+    ];
+  }
   return [
     { title: `${yr} 縣市長選舉${tag}`, html: mayorHtml(election, code) },
     { title: `${yr} 縣市議員選舉${tag}`, html: councilHtml(election, code) },
@@ -328,16 +394,27 @@ export function renderElectionStrip(election, { campMode = false, onOpenReport, 
   const host = document.getElementById("election-strip");
   if (!host || !election) return;
   const idx = partyIndex(election);
-  const tally = election.summary?.mayors || {};
-  const rows = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+  const yr = election.year || 2026;
+  const isNat = election.kind === "national";
   const nEntries = election.consensus?.entries?.length || 0;
+  let stripItems = "";
+  if (isNat && election.national_president?.candidates?.length) {
+    stripItems = election.national_president.candidates.slice(0, 3).map((c) => {
+      const p = partyOf(idx, c.party);
+      return `<span class="el-strip-item" style="--pc:${esc(p.color)}"><i></i>${esc(c.name.slice(0, 1))} <b>${(c.share * 100).toFixed(1)}%</b></span>`;
+    }).join("");
+  } else {
+    const tally = election.summary?.mayors || {};
+    const rows = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+    stripItems = rows.map(([id, n]) => {
+      const p = partyOf(idx, id);
+      return `<span class="el-strip-item" style="--pc:${esc(p.color)}"><i></i>${esc(p.short)} <b>${n}</b></span>`;
+    }).join("");
+  }
   host.innerHTML = `
     <button type="button" class="el-strip" data-act="report" aria-haspopup="dialog" aria-controls="election-report"
-      title="2026 縣市長當選席次（中選會開票結果）。點選檢視選情總覽與自組聯盟。">
-      <span class="el-strip-label">縣市長</span>${rows.map(([id, n]) => {
-        const p = partyOf(idx, id);
-        return `<span class="el-strip-item" style="--pc:${esc(p.color)}"><i></i>${esc(p.short)} <b>${n}</b></span>`;
-      }).join("")}</button>
+      title="${yr} ${isNat ? "總統全國得票率與國會席次" : "縣市長當選席次"}（中選會開票結果）。點選檢視選情總覽與自組聯盟。">
+      <span class="el-strip-label">${isNat ? "總統" : "縣市長"}</span>${stripItems}</button>
     <button type="button" class="el-pill${campMode ? " on" : ""}" data-act="camp" aria-pressed="${campMode}"
       title="${campMode ? "目前為陣營版（套用陣營共識本）；點擊切回嚴格版" : "目前為嚴格版（只計中選會推薦政黨）；點擊切換為陣營版"}">
       ${campMode ? "陣營版" : "嚴格版"}</button>
@@ -383,8 +460,46 @@ export function openElectionReport(election, rawElection, w, {
   }).join("");
 
   const yr = election.year || 2026;
+  const isNat = election.kind === "national";
+  const natPres = election.national_president;
+  const pr = election.pr;
+
+  let sectionsHtml = "";
+  if (isNat) {
+    const presList = natPres ? [...(natPres.candidates || [])].sort((a, b) => b.votes - a.votes) : [];
+    const presBars = presList.map((c) => {
+      const p = partyOf(idx, c.party);
+      const wPct = ((c.share || 0) * 100).toFixed(1);
+      const viceStr = c.vice ? `／${c.vice}` : "";
+      return `<div class="el-bar-row">
+        <div class="el-bar-top"><span><b>${esc(c.name)}${esc(viceStr)}</b> ${partyChip(p)}${c.elected ? `<span class="el-win">當選</span>` : ""}</span>
+          <span class="el-num">${int(c.votes)}（<b>${wPct}%</b>）</span></div>
+        <div class="el-bar-track"><div class="el-bar-fill" style="width:${wPct}%;background:${esc(p.color)}"></div></div>
+      </div>`;
+    }).join("");
+    const presTurn = natPres?.turnout ? `全國投票率 <b>${pct(natPres.turnout)}</b> · 有效票 ${int(natPres.valid)}` : "";
+    const prSeats = pr?.seats_by_party || {};
+    const prTotal = pr?.seats || Object.values(prSeats).reduce((a, b) => a + b, 0);
+    const prTurn = pr?.turnout ? `政黨票投票率 <b>${pct(pr.turnout)}</b> · 門檻 5%` : "";
+    sectionsHtml = `
+      <section><h3>總統副總統（全國總計）</h3>${presBars}${presTurn ? `<p class="muted el-facts">${presTurn}</p>` : ""}</section>
+      <section><h3>不分區立委政黨票（${int(prTotal)} 席）</h3>${seatBar(idx, prSeats, prTotal)}${prTurn ? `<p class="muted el-facts">${prTurn}</p>` : ""}</section>
+      <section><h3>區域立法委員（${int(councilTotal)} 席）</h3>${seatBar(idx, councilTally, councilTotal)}</section>
+      <section><h3>各縣市總統最高票</h3>
+        <table class="el-table er-table"><thead><tr><th>縣市</th><th>最高票</th><th>政黨</th><th>得票率</th><th>領先</th></tr></thead><tbody>${rows}</tbody></table>
+      </section>`;
+  } else {
+    sectionsHtml = `
+      <section><h3>縣市長（22 席）</h3>${seatBar(idx, mayorTally, 22)}
+        ${popTotal ? `<h4>執政人口</h4>${seatBar(idx, pop, popTotal, "人")}` : ""}</section>
+      <section><h3>縣市議員（${int(councilTotal)} 席）</h3>${seatBar(idx, councilTally, councilTotal)}</section>
+      <section><h3>各縣市長當選人</h3>
+        <table class="el-table er-table"><thead><tr><th>縣市</th><th>當選人</th><th>政黨</th><th>得票率</th><th>領先</th></tr></thead><tbody>${rows}</tbody></table>
+      </section>`;
+  }
+
   el.innerHTML = `
-    <div class="er-head"><h2>🗳️ ${yr} 地方選舉 · 政黨版圖</h2>
+    <div class="er-head"><h2>🗳️ ${yr} ${isNat ? "總統與立委選舉" : "地方選舉"} · 政黨版圖</h2>
       <button class="icon-btn er-close" aria-label="關閉">✕</button></div>
     <div class="er-controls">
       <div class="er-ctrl-row">
@@ -402,13 +517,8 @@ export function openElectionReport(election, rawElection, w, {
       </div>
       <p class="muted er-ctrl-hint">聯盟只存在你的畫面與網址參數（<code>#ally=…</code>），不寫回任何資料檔。勾選 2 個以上政黨即合併計算。</p>
     </div>
-    <p class="muted">${esc(election.vintage || "")}。地圖上縣市的疆界色＝當選縣市長的政黨。</p>
-    <section><h3>縣市長（22 席）</h3>${seatBar(idx, mayorTally, 22)}
-      ${popTotal ? `<h4>執政人口</h4>${seatBar(idx, pop, popTotal, "人")}` : ""}</section>
-    <section><h3>縣市議員（${int(councilTotal)} 席）</h3>${seatBar(idx, councilTally, councilTotal)}</section>
-    <section><h3>各縣市長當選人</h3>
-      <table class="el-table er-table"><thead><tr><th>縣市</th><th>當選人</th><th>政黨</th><th>得票率</th><th>領先</th></tr></thead><tbody>${rows}</tbody></table>
-    </section>
+    <p class="muted">${esc(election.vintage || "")}。地圖上縣市的疆界色＝${isNat ? "該縣市總統最高票政黨" : "當選縣市長的政黨"}。</p>
+    ${sectionsHtml}
     <p class="muted">資料：中央選舉委員會計票資訊網站（${esc((election.files || []).join("、"))}）。得票率＝候選人得票 ÷ 有效票。</p>`;
   el.hidden = false;
   const close = () => { el.hidden = true; onClose?.(); };
@@ -453,7 +563,7 @@ export function openConsensusModal(rawElection, { onClose } = {}) {
     return `<div class="cons-card">
       <div class="cons-card-head">
         <b>${esc(e.name)}</b>
-        <span class="muted">${esc(e.county || "")} · ${e.office === "mayor" ? "縣市長" : "議員"} · <code>${esc(e.id)}</code></span>
+        <span class="muted">${esc(e.county || "")} · ${e.office === "mayor" ? "縣市長" : e.office === "leg" ? "區域立委" : "議員"} · <code>${esc(e.id)}</code></span>
         <span class="cons-status ${statusCls}">${esc(e.status || "未審")}</span>
       </div>
       <div class="cons-shift">中選會推薦：<b>${esc(e.cec_party || "無黨籍")}</b> → 陣營：${partyChip(campP)}</div>
@@ -536,6 +646,9 @@ export function openSplitScatterModal(rawElection, w, {
     townMeta.set(g, { geoid: g, x: sx / n, y: sy / n, name, county: stateByFips.get(g.slice(0, 5)) || "" });
   }
 
+  const isNat = rawElection.kind === "national";
+  const xLabel = isNat ? "總統" : "縣市長";
+  const yLabel = isNat ? "不分區政黨票" : "議員";
   const render = () => {
     const pObj = partyChoices.find((p) => p.id === focus) || partyChoices[0];
     const foldVal = (counts) => {
@@ -548,14 +661,15 @@ export function openSplitScatterModal(rawElection, w, {
 
     const pts = [];
     for (const [g, tr] of Object.entries(rawElection.townships)) {
-      if (!tr.mv || !tr.cv) continue;
+      const sv = isNat ? tr.prv : tr.cv;
+      if (!tr.mv || !sv) continue;
       const meta = townMeta.get(g);
       if (!meta) continue;
       const mRaw = campMode && tr.mc ? tr.mc : tr.m;
-      const cRaw = campMode && tr.cc ? tr.cc : tr.c;
+      const sRaw = isNat ? tr.pr : (campMode && tr.cc ? tr.cc : tr.c);
       const ms = foldVal(mRaw) / tr.mv;
-      const cs = foldVal(cRaw) / tr.cv;
-      const nomWarn = (focus === "kmt" || focus === "dpp" || focus === "tpp")
+      const cs = foldVal(sRaw) / sv;
+      const nomWarn = !isNat && (focus === "kmt" || focus === "dpp" || focus === "tpp")
         ? nominationStatus(rawElection, g, focus) : null;
       pts.push({
         geoid: g, name: meta.name, county: meta.county, wx: meta.x, wy: meta.y,
@@ -596,27 +710,27 @@ export function openSplitScatterModal(rawElection, w, {
 
     host.innerHTML = `<div class="modal-card panel sc-dialog" role="dialog" aria-modal="true" aria-labelledby="sc-title">
       <button class="close icon-btn sc-close" aria-label="關閉散佈圖">✕</button>
-      <h2 id="sc-title">📈 分裂投票 45° 散佈圖（全臺 368 鄉鎮市區）</h2>
+      <h2 id="sc-title">📈 ${rawElection.year || 2026} 分裂投票 45° 散佈圖（${xLabel} vs ${yLabel}）</h2>
       <div class="sc-bar">
         <div class="seg-group" role="group">${tabs}</div>
-        <span class="muted">${campMode ? "陣營版" : "嚴格版"} · 點大小＝有效票數 · 虛線外框＝議員未提名／單人提名</span>
+        <span class="muted">${campMode ? "陣營版" : "嚴格版"} · 點大小＝有效票數${isNat ? " · 全國政黨票無提名不足雜訊" : " · 虛線外框＝議員未提名／單人提名"}</span>
       </div>
       <div class="sc-wrap">
-        <svg viewBox="0 0 ${W} ${H}" class="sc-svg" role="img" aria-label="縣市長與議員得票率散佈圖">
+        <svg viewBox="0 0 ${W} ${H}" class="sc-svg" role="img" aria-label="${xLabel}與${yLabel}得票率散佈圖">
           ${gridSvg}
           <line x1="${PL}" y1="${PT + ih}" x2="${PL + iw}" y2="${PT}" class="sc-diag"/>
           <text x="${PL + iw - 4}" y="${PT + 14}" class="sc-diag-lbl" text-anchor="end">y = x（無分票）</text>
           ${circles}
-          <text x="${PL + iw / 2}" y="${H - 3}" class="sc-axis" text-anchor="middle">${esc(pObj.short)} 縣市長得票率 →</text>
-          <text x="13" y="${PT + ih / 2}" class="sc-axis" text-anchor="middle" transform="rotate(-90 13 ${PT + ih / 2})">${esc(pObj.short)} 議員得票率 →</text>
+          <text x="${PL + iw / 2}" y="${H - 3}" class="sc-axis" text-anchor="middle">${esc(pObj.short)} ${xLabel}得票率 →</text>
+          <text x="13" y="${PT + ih / 2}" class="sc-axis" text-anchor="middle" transform="rotate(-90 13 ${PT + ih / 2})">${esc(pObj.short)} ${yLabel}得票率 →</text>
         </svg>
         <div class="sc-readout muted">移到任一圓點查看數值；點擊直接飛至地圖該鄉鎮。</div>
       </div>
       <div class="sc-tops">
-        <div><span class="sc-top-lbl">市長高於議員最多：</span>${topPos.map(pill).join("")}</div>
-        <div><span class="sc-top-lbl">議員高於市長最多：</span>${topNeg.map(pill).join("")}</div>
+        <div><span class="sc-top-lbl">${xLabel}高於${yLabel}最多：</span>${topPos.map(pill).join("")}</div>
+        <div><span class="sc-top-lbl">${yLabel}高於${xLabel}最多：</span>${topNeg.map(pill).join("")}</div>
       </div>
-      <p class="muted sc-note">偏離對角線越遠＝分裂投票越劇烈（右下方為市長＞議員，左上方為議員＞市長）。此為鄉鎮彙總之區位推論，非個人分票。</p>
+      <p class="muted sc-note">偏離對角線越遠＝分裂投票越劇烈（右下方為${xLabel}＞${yLabel}，左上方為${yLabel}＞${xLabel}）。此為鄉鎮彙總之區位推論，非個人分票。</p>
     </div>`;
 
     const close = () => { host.hidden = true; onClose?.(); };
@@ -630,7 +744,7 @@ export function openSplitScatterModal(rawElection, w, {
       const pt = pts[+c.dataset.i];
       c.onmouseenter = () => {
         const wText = pt.nomWarn ? ` · ⚠ ${pt.nomWarn.text}` : "";
-        readout.innerHTML = `<b>${esc(pt.county)} ${esc(pt.name)}</b>：縣市長 <b>${(pt.ms * 100).toFixed(1)}%</b>、議員 <b>${(pt.cs * 100).toFixed(1)}%</b>、差值 <b>${pt.diff >= 0 ? "+" : ""}${pt.diff.toFixed(1)} pp</b>（有效票 ${int(pt.mv)}）${esc(wText)}`;
+        readout.innerHTML = `<b>${esc(pt.county)} ${esc(pt.name)}</b>：${xLabel} <b>${(pt.ms * 100).toFixed(1)}%</b>、${yLabel} <b>${(pt.cs * 100).toFixed(1)}%</b>、差值 <b>${pt.diff >= 0 ? "+" : ""}${pt.diff.toFixed(1)} pp</b>（有效票 ${int(pt.mv)}）${esc(wText)}`;
       };
       c.onclick = () => { close(); onFlyTown?.(pt.wx, pt.wy); };
     });

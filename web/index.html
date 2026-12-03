@@ -66,7 +66,6 @@
 <body>
   <header id="topbar">
     <div class="brand" title="臺灣文明地圖 ✕ 選舉編年史（taiwanciv-party-vote）"><span class="brand-emblem" aria-hidden="true">★</span><span class="brand-text">選舉編年史</span></div>
-    <div id="year-bar" class="year-bar" role="group" aria-label="選舉年份時間軸" hidden></div>
     <div id="election-strip" class="election-strip" hidden></div>
     <div id="yields" class="yields" aria-label="全國產出"></div>
     <div class="spacer"></div>
@@ -84,12 +83,19 @@
     </div>
   </header>
 
+  <nav id="year-bar" class="year-bar" role="group" aria-label="選舉編年史時間軸" hidden></nav>
+
   <canvas id="map" role="img" aria-label="臺灣六角格地圖"></canvas>
-  <canvas id="map-right" class="map-right" hidden role="img" aria-label="右圖：縣市議員最高票政黨"></canvas>
+  <canvas id="map-right" class="map-right" hidden role="img" aria-label="右圖：對照選舉版圖"></canvas>
   <div id="compare-labels" class="compare-labels" hidden>
     <span id="cmp-left-label" class="cmp-badge cmp-left">左：2026 縣市長最高票</span>
-    <button id="btn-cmp-mode" class="cmp-mode-btn" type="button" title="切換：同屆（市長 vs 議員）或 跨屆（上屆 vs 本屆縣市長）">切換：跨屆對照</button>
-    <span id="cmp-right-label" class="cmp-badge cmp-right">右：2026 議員選區版圖</span>
+    <div class="cmp-right-wrap">
+      <label class="cmp-badge cmp-right" for="cmp-right-select">
+        <span>右：</span>
+        <select id="cmp-right-select" class="cmp-select" aria-label="選擇右圖對照選舉"></select>
+      </label>
+      <span id="cmp-warn" class="cmp-warn" hidden>⚠ 跨類型對照：地方與總統投票率及選民結構不同</span>
+    </div>
   </div>
 
   <div id="tooltip" class="tooltip" hidden></div>

@@ -224,10 +224,14 @@ function getHatchPattern(ctx) {
 
 function drawNominationHatch(ctx, cells, w, opts, K, s) {
   const lid = opts.lens?.id;
-  if (lid !== "split_kmt" && lid !== "split_dpp") return;
+  const isNat = opts.rawElection?.kind === "national";
+  const validHatch = isNat
+    ? (lid === "split_leg_kmt" || lid === "split_leg_dpp")
+    : (lid === "split_kmt" || lid === "split_dpp");
+  if (!validHatch) return;
   const nomMap = opts.rawElection?.council_nomination;
   if (!nomMap) return;
-  const pid = lid === "split_kmt" ? "kmt" : "dpp";
+  const pid = (lid === "split_kmt" || lid === "split_leg_kmt") ? "kmt" : "dpp";
   const { grid } = w;
   const { owner, county: cellCounty, counties } = w.raw;
   const pat = getHatchPattern(ctx);
@@ -344,16 +348,19 @@ function drawVoteBubbles(ctx, vp, w, opts) {
   const towns = opts.rawElection.townships;
   const partyColor = new Map((opts.rawElection.parties || []).map((p) => [p.id, p.color]));
   const allySet = (opts.alliance || []).length >= 2 ? new Set(opts.alliance) : new Set();
-  const useCouncil = opts.lens?.group === "council";
+  const usePr = opts.lens?.id === "pr_winner" || opts.lens?.id === "pr_third_share";
+  const useCouncil = !usePr && opts.lens?.group === "council";
   const items = [];
   for (const [g, tr] of Object.entries(towns)) {
     const pt = centroids.get(g);
     if (!pt) continue;
-    const valid = useCouncil ? tr.cv : tr.mv;
+    const valid = usePr ? tr.prv : useCouncil ? tr.cv : tr.mv;
     if (!valid || valid <= 0) continue;
-    const src = useCouncil
-      ? (opts.campMode && tr.cc ? tr.cc : tr.c)
-      : (opts.campMode && tr.mc ? tr.mc : tr.m);
+    const src = usePr
+      ? tr.pr
+      : useCouncil
+        ? (opts.campMode && tr.cc ? tr.cc : tr.c)
+        : (opts.campMode && tr.mc ? tr.mc : tr.m);
     const folded = new Map();
     for (const [pid, v] of Object.entries(src || {})) {
       const k = allySet.size >= 2 && allySet.has(pid) ? "ally" : pid;
