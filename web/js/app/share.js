@@ -147,9 +147,9 @@ export function composeImage(info, { height = IMG_H } = {}) {
   spaced(ctx, 0);
   ctx.fillStyle = "#b9ab88";
   ctx.font = `17px ${SERIF}`; // upright: Chinese faces have no italic
-  ctx.fillText("以公開資料繪製的策略遊戲地圖", 114, cy + 28);
+  ctx.fillText("2026 地方選舉政黨版圖｜中選會公開資料", 114, cy + 28);
 
-  // Lens + legend ramp
+  // Lens + legend ramp / categories
   const mx = 640;
   const lens = info.lens;
   const iconOk = (id) => id && hasIcon(id);
@@ -161,7 +161,26 @@ export function composeImage(info, { height = IMG_H } = {}) {
   // Room up to the selection column (right-aligned, at most 460 px wide).
   ctx.fillText(fit(ctx, lens ? `「${lens.name}」濾鏡` : "地形", IMG_W - 44 - 460 - 24 - (mx + 50)), mx + 50, cy - 8);
   spaced(ctx, 0);
-  if (lens?.ramp?.length) {
+  if (lens?.format === "category" && Array.isArray(lens.categories) && lens.categories.length) {
+    let sx = mx + 50;
+    const sy = cy + 16;
+    ctx.font = `14px ${SANS}`;
+    ctx.textAlign = "left";
+    const maxRight = mx + 410;
+    for (const c of lens.categories) {
+      const label = String(c.name || c.id || "");
+      const itemW = 14 + ctx.measureText(label).width + 14;
+      if (sx + itemW > maxRight) break;
+      ctx.fillStyle = c.color || "#888";
+      ctx.fillRect(sx, sy - 11, 11, 11);
+      ctx.strokeStyle = "rgba(0,0,0,.55)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sx, sy - 11, 11, 11);
+      ctx.fillStyle = "#d8cba8";
+      ctx.fillText(label, sx + 15, sy);
+      sx += itemW;
+    }
+  } else if (lens?.ramp?.length) {
     const rx = mx + 50, ry = cy + 4, rw = 330, rh = 12;
     const rg = ctx.createLinearGradient(rx, 0, rx + rw, 0);
     lens.ramp.forEach((c, i) => rg.addColorStop(i / (lens.ramp.length - 1), c));
@@ -179,7 +198,7 @@ export function composeImage(info, { height = IMG_H } = {}) {
   } else {
     ctx.font = `15px ${SANS}`;
     ctx.fillStyle = "#b9ab88";
-    ctx.fillText("土地覆蓋、地形起伏、河川與資源", mx + 50, cy + 16);
+    ctx.fillText("地表覆蓋、地形起伏、河川與機場港口", mx + 50, cy + 16);
   }
 
   // Selection, credits, site

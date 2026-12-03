@@ -760,7 +760,7 @@ async function main() {
   const panelCtx = () => ({
     w, nation, states, cities, election,
     onClose: () => clearSelection(),
-    onPedia: () => pedia.open("Yields"),
+    onPedia: () => pedia.open("Methodology"),
     onState: (idx) => selectState(idx, { fly: true }),
     onCity: (city) => selectCity(city, { fly: true }),
   });

@@ -9,22 +9,29 @@ const UPSTREAM_URL = "https://karpathy.ai/usaciv/"; // the original this site is
 const ROWS = [
   ["移動與縮放", [
     [["拖曳", "←↑→↓", "WASD"], "平移地圖"],
-    [["滾輪", "+", "–"], "放大與縮小"],
+    [["滾輪", "+", "–"], "放大與縮小（放大後自動顯示村里多邊形）"],
     [["雙擊"], "放大該處"],
     [["雙指"], "捏合縮放、拖曳平移（觸控）"],
     [["小地圖"], "點擊或拖曳以快速跳轉"],
   ]],
-  ["探索", [
-    [["點擊城市"], "開啟城市檢視"],
-    [["點擊陸地"], "開啟該縣市"],
+  ["探索與面板", [
+    [["點擊縣市"], "開啟縣市長與議會選情面板"],
+    [["點擊村里"], "放大至村里後點擊，查看各投開票所分票明細"],
+    [["上方政黨條"], "開啟全國縣市長與議員席次總覽"],
     [["/", `${MOD} K`], "搜尋縣市與鄉鎮市區"],
-    [["L", "Shift L"], "下一個／上一個濾鏡"],
+    [["L", "Shift L"], "下一個／上一個選舉濾鏡"],
     [["圖例"], "滑鼠移到色階上或拖曳，只顯示該區間"],
-    [["R"], "顯示或隱藏資源"],
   ]],
-  ["面板", [
+  ["選舉檢視工具", [
+    [["透視地形"], "半透明疊加 Civ 地形／實心政黨色切換"],
+    [["左右對照"], "左圖縣市長 vs 右圖一般議員選區（同步縮放平移）"],
+    [["票數氣泡"], "以圓面積對比 368 鄉鎮有效票數，抵消面積誤導"],
+    [["分票散佈圖"], "45° 對照 368 鄉鎮市長與議員得票率，點選直飛"],
+    [["嚴格版／陣營版"], "切換中選會推薦政黨與共識本陣營，或自組聯盟"],
+  ]],
+  ["視窗", [
     [["?"], "開啟本說明"],
-    [["Esc"], "依序關閉說明、搜尋、資料年鑑與面板"],
+    [["Esc"], "依序關閉說明、搜尋、散佈圖、資料年鑑與面板"],
   ]],
 ];
 
@@ -40,8 +47,8 @@ export function initHelp() {
       <section><h3>${title}</h3>${rows.map(([keys, what]) => `
         <div class="help-row"><span class="keys">${keys.map((k) => `<kbd>${k}</kbd>`).join("")}</span><span>${what}</span></div>`).join("")}
       </section>`).join("")}</div>
-    <p class="help-foot">每個數字都來自公開資料：開啟<b>資料年鑑</b>可查閱來源。
-      網址列的連結隨時能重新開啟目前這個畫面。
+    <p class="help-foot">所有選舉票數皆取自中央選舉委員會公開資料，詳見<b>資料年鑑</b>的方法論、分裂投票限制與資料來源。
+      網址列的連結隨時保存目前畫面（濾鏡、陣營／聯盟、左右對照與視角）。
       原始碼：<a href="${SOURCE_URL}" target="_blank" rel="noopener">github.com/Zaious/taiwanciv-party-vote</a>（MIT 授權）。
       fork 自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a>，改編自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）。</p>`;
 
@@ -56,7 +63,7 @@ export function initHelp() {
   });
   modal.addEventListener("keydown", (e) => {
     if (e.key !== "Tab") return;
-    e.preventDefault(); // keep the focus inside the card: the close button and the two links in the footer
+    e.preventDefault(); // keep the focus inside the card: the close button and the links in the footer
     const stops = [...card.querySelectorAll("[data-close], a[href]")];
     const k = stops.indexOf(document.activeElement);
     stops[(k + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus();
