@@ -13,7 +13,8 @@
 - **中選會資料來源 `pipeline/sources/cec_2026.py` 已完成**（2026-12-02）：整合 `all.zip`、`tree-compiled.2026-local.min.json` 與 243 頁結果 HTML，以中選會網頁為基準自動校對（修正臺北市第 929 所 353 票差異），產出 `data/interim/cec_2026.json`（22 縣市長、918 議員、18,248 投開票所）。待 12/4 公告後重抓確認。
 - **資料已重建（2026-12-02）**：`cities`、`states` builder 已瘦身（只保留身分、位置、人口、`footprint`、`label`），已刪除 `dgbas_labor`、`ics_census`、`mof_county_income`、`yields.py`、`osm_tw_power` 與 `scripts/strip_socioeconomic.py`，並透過管線完整重建 `web/data/`（world、cities、states、nation、infrastructure、sources）。
 - **測試與驗證已清理**：刪除 `tests_us/`，`pipeline check` 與 `unittest`（64 項）全數通過。
-- **選舉介面已接上**，等真資料：
+- **選舉資料已產出（2026-12-03）**：`pipeline/build/election.py` 已產出 `web/data/election.json`（24 kB）、`lenses.json`（5 個鄉鎮六角格濾鏡，0% 缺值）與 `election_villages.json`（7,763 村里＋7 跨村里所），前端已可直接顯示真資料。`stations.json` 因中選會未公開全國座標資料，暫緩並回報維護者。
+- **選舉介面已接上**：
   - `web/js/ui/election.js`：上方列縣市長席次條、選情總覽、縣市面板與城市面板的候選人與議會區塊。
   - `web/js/world.js`：有 `election.json` 時，縣市疆界色＝當選縣市長的政黨。
   - CSS 在 `web/css/style.css` 末段。

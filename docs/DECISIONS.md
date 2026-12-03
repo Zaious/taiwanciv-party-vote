@@ -49,3 +49,9 @@
     - 刪除 `pipeline/sources/osm_taiwan.py` 中的 `OsmTwPower`（`osm_tw_power`，電廠屬社經）；並讓 `tw_rivers.py` 共用 `osm_taiwan.py` 的多 Overpass 鏡像輪詢（避免單一站台逾時）。
     - 更新 `catalog.py` / `catalog_zh.py`（移除已刪來源、加入 `cec_2026`），完整抓取底圖與交通原始檔並從頭重建 `web/data/`（`world.json`、`cities.json`、`states.json`、`nation.json`、`infrastructure.json`、`sources.json`），隨後刪除過渡用的 `scripts/strip_socioeconomic.py`。
     - 刪除 `tests_us/`，調整 `pipeline/check.py` 與 `tests/test_check.py`、`test_builders.py` 對齊瘦身後的選舉專用格式，並補 `tests/__init__.py` 讓 `uv run python -m unittest`（64 項測試）與 `uv run python -m pipeline check`（12 pass, 0 fail）全數通過。
+23. **選舉資料產出 `pipeline/build/election.py`（待辦第 3 項完成）**：
+    - 產出三份正式資料檔並通過 `pipeline check`（20 pass, 0 fail）與 64 項單元測試：
+      - `web/data/election.json`（24 kB）：22 縣市長、918 席議員、26 政黨（顏色避開地形綠與海洋藍 `#1b4266` / `#2d6d97`，國民黨用 `#3b78ff`、民進黨 `#2bb673`、民眾黨 `#22c1c3`、無黨籍 `#9ea5b0`），以及執政人口彙總。
+      - `web/data/lenses.json`（565 kB）：5 個鄉鎮層級六角格濾鏡（縣市長最高票政黨、縣市長領先差距、縣市長投票率、議員最高票政黨、議員投票率），368 鄉鎮 100% 對應（3,548 個臺灣六角格 0.0% 缺值）；前端 `lenses.js` 預設快捷列同步改為這三項縣市長濾鏡。
+      - `web/data/election_villages.json`（1,862 kB）：7,763 個單一村里（11 碼官方村里代碼）之縣市長與議員分黨得票；全國 7 個跨多村里共設之投開票所不拆分估算，另列於 `multi_village_stations`。
+    - **`stations.json`（投開票所點位）查證回報**：中選會與 22 縣市選委會僅以各縣市分散之 PDF／ODS 文字表公告 115 年投開票所地址，未於 `cec.gov.tw` 或 `data.gov.tw` 公開全國統一之結構化清單或經緯度座標。依規則先回報維護者，不自行估算或偽造座標，待確認是否要採「各縣市表單＋門牌地理編碼」路線再行處理。
