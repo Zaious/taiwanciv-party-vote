@@ -490,3 +490,154 @@ export function openConsensusModal(rawElection, { onClose } = {}) {
   host.querySelector(".cons-close").onclick = close;
   host.onclick = (e) => { if (e.target === host) close(); };
 }
+
+// --- split-ticket 45° scatter plot modal (368 townships) ---------------------------------------------------------
+
+export function openSplitScatterModal(rawElection, w, {
+  campMode = false, alliance = [], initialParty = "kmt", onFlyTown, onClose,
+} = {}) {
+  const host = document.getElementById("scatter-modal");
+  if (!host || !rawElection?.townships) return;
+  const baseIdx = partyIndex(rawElection);
+  const allyList = [...new Set((alliance || []).filter((id) => baseIdx.has(id)))];
+  const allySet = allyList.length >= 2 ? new Set(allyList) : new Set();
+
+  const partyChoices = [
+    ...(allySet.size >= 2 ? [{
+      id: "ally",
+      short: allyList.map((id) => partyOf(baseIdx, id).short).join("＋"),
+      color: ALLY_COLOR,
+    }] : []),
+    ...["kmt", "dpp", "tpp", "ind"].map((id) => {
+      const p = partyOf(baseIdx, id);
+      return { id: p.id, short: p.short, color: p.color };
+    }),
+  ];
+  let focus = partyChoices.some((p) => p.id === initialParty) ? initialParty : partyChoices[0].id;
+
+  // Compute township centroids + names from world.json
+  const townMeta = new Map();
+  const { grid } = w;
+  const { owner, county, counties, states } = w.raw;
+  const stateByFips = new Map(states.map((s) => [s.fips, s.name]));
+  const sums = new Map();
+  for (let i = 0; i < grid.size; i++) {
+    if (owner[i] < 0) continue;
+    const ci = county[i];
+    if (ci < 0 || !counties[ci]) continue;
+    const g = counties[ci].geoid;
+    let a = sums.get(g);
+    if (!a) { a = [0, 0, 0, counties[ci].name]; sums.set(g, a); }
+    a[0] += grid.cx(i); a[1] += grid.cy(i); a[2] += 1;
+  }
+  for (const [g, [sx, sy, n, name]] of sums) {
+    townMeta.set(g, { geoid: g, x: sx / n, y: sy / n, name, county: stateByFips.get(g.slice(0, 5)) || "" });
+  }
+
+  const render = () => {
+    const pObj = partyChoices.find((p) => p.id === focus) || partyChoices[0];
+    const foldVal = (counts) => {
+      if (!counts) return 0;
+      if (focus === "ally" && allySet.size >= 2) {
+        return Object.entries(counts).reduce((s, [k, v]) => (allySet.has(k) ? s + v : s), 0);
+      }
+      return counts[focus] || 0;
+    };
+
+    const pts = [];
+    for (const [g, tr] of Object.entries(rawElection.townships)) {
+      if (!tr.mv || !tr.cv) continue;
+      const meta = townMeta.get(g);
+      if (!meta) continue;
+      const mRaw = campMode && tr.mc ? tr.mc : tr.m;
+      const cRaw = campMode && tr.cc ? tr.cc : tr.c;
+      const ms = foldVal(mRaw) / tr.mv;
+      const cs = foldVal(cRaw) / tr.cv;
+      const nomWarn = (focus === "kmt" || focus === "dpp" || focus === "tpp")
+        ? nominationStatus(rawElection, g, focus) : null;
+      pts.push({
+        geoid: g, name: meta.name, county: meta.county, wx: meta.x, wy: meta.y,
+        ms, cs, diff: (ms - cs) * 100, mv: tr.mv, nomWarn,
+      });
+    }
+    pts.sort((a, b) => b.mv - a.mv);
+
+    const W = 540, H = 370, PL = 46, PR = 18, PT = 16, PB = 38;
+    const iw = W - PL - PR, ih = H - PT - PB;
+    const sx = (v) => PL + Math.max(0, Math.min(1, v)) * iw;
+    const sy = (v) => PT + (1 - Math.max(0, Math.min(1, v))) * ih;
+
+    const ticks = [0, 0.25, 0.5, 0.75, 1];
+    const gridSvg = ticks.map((t) => {
+      const gx = sx(t).toFixed(1), gy = sy(t).toFixed(1);
+      return `<line x1="${gx}" y1="${PT}" x2="${gx}" y2="${PT + ih}" class="sc-grid"/>
+        <line x1="${PL}" y1="${gy}" x2="${PL + iw}" y2="${gy}" class="sc-grid"/>
+        <text x="${gx}" y="${H - 18}" class="sc-tick" text-anchor="middle">${Math.round(t * 100)}%</text>
+        <text x="${PL - 6}" y="${+gy + 3}" class="sc-tick" text-anchor="end">${Math.round(t * 100)}%</text>`;
+    }).join("");
+
+    const circles = pts.map((pt, idx) => {
+      const r = Math.max(2.6, Math.min(12, Math.sqrt(pt.mv) * 0.022)).toFixed(1);
+      const cls = pt.nomWarn ? "sc-dot sc-dot-warn" : "sc-dot";
+      return `<circle cx="${sx(pt.ms).toFixed(1)}" cy="${sy(pt.cs).toFixed(1)}" r="${r}" class="${cls}"
+        data-i="${idx}" fill="${esc(pObj.color)}" />`;
+    }).join("");
+
+    const validPts = pts.filter((p) => !p.nomWarn);
+    const topPos = [...validPts].sort((a, b) => b.diff - a.diff).slice(0, 4);
+    const topNeg = [...validPts].sort((a, b) => a.diff - b.diff).slice(0, 4);
+    const pill = (p) => `<button type="button" class="sc-pill" data-g="${esc(p.geoid)}">${esc(p.county)}${esc(p.name)} <b>${p.diff >= 0 ? "+" : ""}${p.diff.toFixed(1)} pp</b></button>`;
+
+    const tabs = partyChoices.map((p) =>
+      `<button type="button" class="seg-btn${p.id === focus ? " active" : ""}" data-pid="${esc(p.id)}">${esc(p.short)}</button>`
+    ).join("");
+
+    host.innerHTML = `<div class="modal-card panel sc-dialog" role="dialog" aria-modal="true" aria-labelledby="sc-title">
+      <button class="close icon-btn sc-close" aria-label="關閉散佈圖">✕</button>
+      <h2 id="sc-title">📈 分裂投票 45° 散佈圖（全臺 368 鄉鎮市區）</h2>
+      <div class="sc-bar">
+        <div class="seg-group" role="group">${tabs}</div>
+        <span class="muted">${campMode ? "陣營版" : "嚴格版"} · 點大小＝有效票數 · 虛線外框＝議員未提名／單人提名</span>
+      </div>
+      <div class="sc-wrap">
+        <svg viewBox="0 0 ${W} ${H}" class="sc-svg" role="img" aria-label="縣市長與議員得票率散佈圖">
+          ${gridSvg}
+          <line x1="${PL}" y1="${PT + ih}" x2="${PL + iw}" y2="${PT}" class="sc-diag"/>
+          <text x="${PL + iw - 4}" y="${PT + 14}" class="sc-diag-lbl" text-anchor="end">y = x（無分票）</text>
+          ${circles}
+          <text x="${PL + iw / 2}" y="${H - 3}" class="sc-axis" text-anchor="middle">${esc(pObj.short)} 縣市長得票率 →</text>
+          <text x="13" y="${PT + ih / 2}" class="sc-axis" text-anchor="middle" transform="rotate(-90 13 ${PT + ih / 2})">${esc(pObj.short)} 議員得票率 →</text>
+        </svg>
+        <div class="sc-readout muted">移到任一圓點查看數值；點擊直接飛至地圖該鄉鎮。</div>
+      </div>
+      <div class="sc-tops">
+        <div><span class="sc-top-lbl">市長高於議員最多：</span>${topPos.map(pill).join("")}</div>
+        <div><span class="sc-top-lbl">議員高於市長最多：</span>${topNeg.map(pill).join("")}</div>
+      </div>
+      <p class="muted sc-note">偏離對角線越遠＝分裂投票越劇烈（右下方為市長＞議員，左上方為議員＞市長）。此為鄉鎮彙總之區位推論，非個人分票。</p>
+    </div>`;
+
+    const close = () => { host.hidden = true; onClose?.(); };
+    host.querySelector(".sc-close").onclick = close;
+    host.onclick = (e) => { if (e.target === host) close(); };
+    host.querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => { focus = b.dataset.pid; render(); };
+    });
+    const readout = host.querySelector(".sc-readout");
+    host.querySelectorAll(".sc-dot").forEach((c) => {
+      const pt = pts[+c.dataset.i];
+      c.onmouseenter = () => {
+        const wText = pt.nomWarn ? ` · ⚠ ${pt.nomWarn.text}` : "";
+        readout.innerHTML = `<b>${esc(pt.county)} ${esc(pt.name)}</b>：縣市長 <b>${(pt.ms * 100).toFixed(1)}%</b>、議員 <b>${(pt.cs * 100).toFixed(1)}%</b>、差值 <b>${pt.diff >= 0 ? "+" : ""}${pt.diff.toFixed(1)} pp</b>（有效票 ${int(pt.mv)}）${esc(wText)}`;
+      };
+      c.onclick = () => { close(); onFlyTown?.(pt.wx, pt.wy); };
+    });
+    host.querySelectorAll(".sc-pill").forEach((b) => {
+      const pt = pts.find((x) => x.geoid === b.dataset.g);
+      if (pt) b.onclick = () => { close(); onFlyTown?.(pt.wx, pt.wy); };
+    });
+  };
+
+  host.hidden = false;
+  render();
+}

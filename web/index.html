@@ -69,6 +69,7 @@
       <button id="btn-blend" class="lens-btn blend-toggle active" aria-pressed="true" title="開：以半透明色疊加在 Civ 地形上；關：實心純色">透視地形</button>
       <button id="btn-compare" class="lens-btn compare-toggle" aria-pressed="false" title="左右對照：左圖縣市長最高票政黨 vs 右圖議員最高票政黨（同步縮放平移）">左右對照</button>
       <button id="btn-bubbles" class="lens-btn" aria-pressed="false" title="票數加權氣泡圖：圓面積與各鄉鎮有效票數成正比，抵消山區面積誤導">票數氣泡</button>
+      <button id="btn-scatter" class="lens-btn" aria-haspopup="dialog" aria-controls="scatter-modal" title="分裂投票 45° 散佈圖：對照全臺 368 鄉鎮縣市長與議員得票率">分票散佈圖</button>
     </div>
   </div>
 
@@ -80,6 +81,7 @@
   <div id="yield-report" class="panel yield-report" role="dialog" aria-label="全國報告" tabindex="-1" hidden></div>
   <div id="election-report" class="panel election-report" role="dialog" aria-label="選情總覽" tabindex="-1" hidden></div>
   <div id="consensus-modal" class="modal" hidden></div>
+  <div id="scatter-modal" class="modal" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="announce" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 

@@ -4,7 +4,7 @@ import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
 import {
-  renderElectionStrip, openElectionReport, openConsensusModal,
+  renderElectionStrip, openElectionReport, openConsensusModal, openSplitScatterModal,
   resolveElection, applyElectionToLenses,
 } from "./ui/election.js";
 import { showCellTooltip, showCityTooltip, showHtmlTooltip, hideTooltip } from "./ui/tooltip.js";
@@ -634,6 +634,20 @@ async function main() {
     url.schedule();
   }
   if (bubblesBtn) bubblesBtn.onclick = () => setBubbles(!state.showBubbles);
+
+  const scatterBtn = document.getElementById("btn-scatter");
+  if (scatterBtn) {
+    scatterBtn.onclick = () => openSplitScatterModal(rawElection, w, {
+      campMode: state.campMode,
+      alliance: state.alliance,
+      initialParty: state.lens?.id === "split_dpp" ? "dpp" : state.alliance.length >= 2 ? "ally" : "kmt",
+      onFlyTown: (wx, wy) => {
+        const targetS = Math.max(cam.scale, (VILLAGE_MIN_RPX + 2) / w.grid.R);
+        flyToVisible(wx, wy, targetS, 700);
+        moved();
+      },
+    });
+  }
 
   // Sync pan/wheel on the right compare canvas directly to the shared camera.
   if (rightCanvas) {

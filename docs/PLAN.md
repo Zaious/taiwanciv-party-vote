@@ -13,6 +13,11 @@
 - **中選會資料來源 `pipeline/sources/cec_2026.py` 已完成**（2026-12-02）：整合 `all.zip`、`tree-compiled.2026-local.min.json` 與 243 頁結果 HTML，以中選會網頁為基準自動校對（修正臺北市第 929 所 353 票差異），產出 `data/interim/cec_2026.json`（22 縣市長、918 議員、18,248 投開票所）。待 12/4 公告後重抓確認。
 - **資料已重建（2026-12-02）**：`cities`、`states` builder 已瘦身（只保留身分、位置、人口、`footprint`、`label`），已刪除 `dgbas_labor`、`ics_census`、`mof_county_income`、`yields.py`、`osm_tw_power` 與 `scripts/strip_socioeconomic.py`，並透過管線完整重建 `web/data/`（world、cities、states、nation、infrastructure、sources）。
 - **測試與驗證已清理**：刪除 `tests_us/`，`pipeline check` 與 `unittest`（64 項）全數通過。
+- **進階投票視覺化已完成（2026-12-03）**：
+  - 政黨 × 領先強度色差（`mayor_winner`、`council_winner`、`council_dist_winner` 按 161 一般議員選區彙總，左右對照右圖同步改用 `council_dist_winner`）。
+  - 無黨籍與第三勢力議員得票率濾鏡（`council_ind_share`、`council_third_share`）。
+  - 票數加權氣泡圖開關（`#bubbles=1`，圓面積 ∝ 有效票數）。
+  - 分裂投票 45° 散佈圖視窗（368 鄉鎮互動點選飛覽，含未提名／提名不足警示）。
 - **分裂投票視覺已完成（2026-12-03）**：新增「分裂投票」三項濾鏡（2×2 雙變量 `split_bivar`、國民黨分票差 `split_kmt`、民進黨分票差 `split_dpp`，支援鄉鎮六角格＋村里多邊形＋陣營／聯盟）、議員未提名／單人提名區斜線標示與提醒，以及同步縮放平移的「左右對照」雙圖模式（`#compare=1`）。
 - **村里圖層已完成（2026-12-03）**：`tw_boundaries` 補抓 `villages-10t.json`（7,701 村里，7,675 個與 2026 中選會代碼相符；26 個 2021 獨有與 106 個 2026 新設詳見 `docs/data/villages_2021_vs_2026.md`），`pipeline/build/villages.py` 產出 `web/data/villages.json`，前端放大至 `Rpx >= 14` 時延遲載入並切換為村里多邊形與村里懸停詳情。
 - **視覺收斂與陣營／聯盟已完成（2026-12-03）**：拿掉公路與鐵路（保留機場與港口為預設地標建築）、新增濾鏡「透視地形／實心色」開關並預設進場「縣市長最高票政黨（半透明疊加 Civ 地形）」、強化縣市邊界並加入一般議員選區子分界；實作「嚴格版／陣營版」切換（`#mode=camp`）、前端「陣營共識本」名單與 PR 說明面板，以及網址自組聯盟（`#ally=…`）。
