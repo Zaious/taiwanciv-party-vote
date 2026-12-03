@@ -54,7 +54,10 @@ const snapshotModule = import("./render/snapshot.js").catch(() => null);
 const PANEL_W = 394; // city panel width + margins (css #city-panel)
 const TOPBAR_H = 40;
 const CACHE_MARGIN = 520; // css px beyond viewport: at default desktop zoom, the entire Taiwan map fits in 1 cache (0 pan rebuilds)
+const CACHE_MAX_PX = 12e6; // device px per cache canvas (two are kept); iOS Safari blanks canvases past 16.7 M px
 const PAN_LEAD = 0.6; // a pan that runs off the cache re-renders it shifted this share of the margin ahead
+const PREP_AT = 0.5; // a pan with less than this share of the margin left ahead starts painting the next cache
+const PREP_FRAME_MS = 5; // time per frame for painting it, a band of rows at a time
 const DOUBLE_MS = 260;
 const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
@@ -128,7 +131,7 @@ async function main() {
   // Tiles, glyphs, rivers, borders, labels and resources are rendered into an offscreen canvas covering the view
   // plus a margin. Panning blits it; zooming blits it scaled and re-renders once the camera settles.
   const cache = { cv: document.createElement("canvas"), key: null, vp: null, hits: { resources: [] } };
-  const cctx = cache.cv.getContext("2d");
+  let cctx = cache.cv.getContext("2d");
   // Each registered layer's id, visibility and own sig() are part of the key, so toggling or restyling a layer
   // re-renders the cache (and nothing else does).
   const layersSig = () => staticLayers.map((l) => {
@@ -148,13 +151,19 @@ async function main() {
     `|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
 
+  // Margin around the view (css px), shrunk on big or dense screens so a cache canvas stays under CACHE_MAX_PX:
+  // the largest m with (w + 2m)(h + 2m) <= CACHE_MAX_PX / dpr².
+  function cacheMargin() {
+    const a = cam.w, b = cam.h, max = CACHE_MAX_PX / (dpr * dpr);
+    const m = (Math.sqrt((a - b) ** 2 + 4 * max) - (a + b)) / 4;
+    return Math.max(0, Math.min(CACHE_MARGIN, m));
+  }
   // lead: [-1|0|1, -1|0|1], the direction a pan ran off the cache; the new cache reaches further that way (and less
-  // the other way, same size), so a steady pan re-renders less often.
-  function renderStatic(lead = null) {
-    const t0 = performance.now();
+  // the other way, same size), so a steady pan re-renders less often. Clipped to the world (plus a little sea).
+  function cacheVp(lead = null) {
     const s = cam.scale;
     const v = cam.view();
-    const m = CACHE_MARGIN / s;
+    const m = cacheMargin() / s;
     const ox = lead ? lead[0] * PAN_LEAD * m : 0, oy = lead ? lead[1] * PAN_LEAD * m : 0;
     const x0 = Math.min(v.x0, Math.max(-m * 0.15, v.x0 - m + ox));
     const y0 = Math.min(v.y0, Math.max(-m * 0.15, v.y0 - m + oy));
@@ -162,25 +171,38 @@ async function main() {
     const y1 = Math.max(v.y1, Math.min(world.height + m * 0.15, v.y1 + m + oy));
     const cssW = Math.max(1, (x1 - x0) * s);
     const cssH = Math.max(1, (y1 - y0) * s);
-    const vp = { x0, y0, x1, y1, s, dpr, cssW, cssH };
+    return { x0, y0, x1, y1, s, dpr, cssW, cssH };
+  }
+  const sizeCanvas = (cv, vp) => {
     const W = Math.ceil(vp.cssW * dpr), H = Math.ceil(vp.cssH * dpr);
-    if (cache.cv.width !== W || cache.cv.height !== H) {
-      cache.cv.width = W;
-      cache.cv.height = H;
+    if (cv.width !== W || cv.height !== H) {
+      cv.width = W;
+      cv.height = H;
     }
+    return [W, H];
+  };
+  const staticOpts = (hits) => ({
+    lens: state.lens, lensBlend: state.lensBlend, showBubbles: state.showBubbles, campMode: state.campMode, alliance: state.alliance,
+    rawElection, villages,
+    showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits,
+    layers: staticLayers, app,
+  });
+  let lastFullMs = 30; // the last full render of the main cache, to size the bands of the next one
+
+  function renderStatic(lead = null) {
+    const t0 = performance.now();
+    const s = cam.scale;
+    const vp = cacheVp(lead);
+    const [W, H] = sizeCanvas(cache.cv, vp);
     if (s * w.grid.R >= VILLAGE_MIN_RPX) {
       villages.ensureLoaded(() => { cache.key = ""; requestDraw(); }, state.year, rawElection?.prev_year || null);
     }
     const hitsOut = {};
-    drawStatic(cctx, vp, w, {
-      lens: state.lens, lensBlend: state.lensBlend, showBubbles: state.showBubbles, campMode: state.campMode, alliance: state.alliance,
-      rawElection, villages,
-      showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits: hitsOut,
-      layers: staticLayers, app,
-    });
+    drawStatic(cctx, vp, w, staticOpts(hitsOut));
     cache.hits = { resources: hitsOut.resources || [] };
     cache.vp = vp;
     cache.key = cacheKey();
+    lastFullMs = performance.now() - t0;
     if (state.compare && rightCanvas) {
       const prevYear = rawElection?.prev_year || null;
       const prevBundle = state.compareMode === "prev" && prevYear ? yearCache.get(prevYear) : null;
@@ -213,6 +235,53 @@ async function main() {
     record(perf.static, performance.now() - t0);
   }
 
+  // --- next cache, painted ahead of a pan ------------------------------------------------------------------------
+  // A pan heading for the cache edge would otherwise stall one frame on a full render (40-100 ms with terrain art).
+  // Instead the next cache, shifted ahead like renderStatic(lead), is painted into a second canvas a band of rows
+  // per frame and swapped in when done. If the view outruns it, draw() finishes it at once (or renders anew).
+  // The side-by-side comparison keeps the one-shot render: its right map swaps the lens colours for each render.
+  const prep = { cv: document.createElement("canvas"), ctx: null, vp: null, key: "", row: 0, rows: 0, step: 0, hits: null };
+  prep.ctx = prep.cv.getContext("2d");
+  let lastCam = null; // camera centre at the previous frame: the direction of the pan
+  const coversView = (c, v) => v.x0 >= c.x0 && v.y0 >= c.y0 && v.x1 <= c.x1 && v.y1 <= c.y1;
+
+  // The pan direction ([-1|0|1, -1|0|1]) whose leading edge is close, or null. An edge already at the world's limit
+  // (cacheVp clips there) has nothing more to show.
+  function prepLead(v, c, dx, dy) {
+    const m = cacheMargin() / cam.scale, near = PREP_AT * m, lim = m * 0.15 - 1e-3 * m;
+    const lx = dx < 0 && v.x0 - c.x0 < near && c.x0 > -lim ? -1
+      : dx > 0 && c.x1 - v.x1 < near && c.x1 < world.width + lim ? 1 : 0;
+    const ly = dy < 0 && v.y0 - c.y0 < near && c.y0 > -lim ? -1
+      : dy > 0 && c.y1 - v.y1 < near && c.y1 < world.height + lim ? 1 : 0;
+    return lx || ly ? [lx, ly] : null;
+  }
+  function startPrep(lead, key) {
+    const vp = cacheVp(lead);
+    const [, H] = sizeCanvas(prep.cv, vp);
+    const bands = Math.max(1, Math.min(12, Math.ceil(lastFullMs / PREP_FRAME_MS)));
+    Object.assign(prep, { vp, key, row: 0, rows: H, step: Math.ceil(H / bands), hits: null });
+  }
+  // Paint bands until budgetMs is spent (at least one). True once the whole canvas is painted.
+  function stepPrep(budgetMs) {
+    const t0 = performance.now();
+    do {
+      const py0 = prep.row, py1 = Math.min(prep.rows, py0 + prep.step);
+      const hitsOut = {};
+      drawStatic(prep.ctx, prep.vp, w, { ...staticOpts(hitsOut), band: { py0, py1 } });
+      prep.hits = { resources: hitsOut.resources || [] };
+      prep.row = py1;
+    } while (prep.row < prep.rows && performance.now() - t0 < budgetMs);
+    return prep.row >= prep.rows;
+  }
+  function swapPrep() {
+    [cache.cv, prep.cv] = [prep.cv, cache.cv];
+    [cctx, prep.ctx] = [prep.ctx, cctx];
+    cache.vp = prep.vp;
+    cache.key = prep.key;
+    cache.hits = prep.hits;
+    prep.vp = null;
+  }
+
   // --- sprite warm-up ----------------------------------------------------------------------------------------
   // The first render at a new zoom paints that zoom's terrain and city sprites (150-300 ms when zoomed in). Once the
   // view settles, idle time paints them for the next zoom step in and out, a strip at a time, so a wheel notch or a
@@ -236,7 +305,7 @@ async function main() {
     for (const f of WARM_STEPS) {
       const s = cam.clampScale(cam.scale * f);
       if (Math.abs(s / cam.scale - 1) < 0.05) continue; // at a zoom limit
-      const hw = (cam.w / 2 + CACHE_MARGIN) / s, hh = (cam.h / 2 + CACHE_MARGIN) / s;
+      const hw = (cam.w / 2 + cacheMargin()) / s, hh = (cam.h / 2 + cacheMargin()) / s;
       const y0 = cy - hh, sh = (2 * hh) / WARM_STRIPS;
       for (let k = 0; k < WARM_STRIPS; k++) {
         warm.jobs.push({ x0: cx - hw, x1: cx + hw, y0: y0 + k * sh, y1: y0 + (k + 1) * sh, s, dpr });
@@ -275,18 +344,28 @@ async function main() {
     const t0 = performance.now();
     const v = cam.view();
     const c = cache.vp;
-    const sameKey = c && cache.key === cacheKey();
-    const covers = sameKey && v.x0 >= c.x0 && v.y0 >= c.y0 && v.x1 <= c.x1 && v.y1 <= c.y1;
+    const key = cacheKey();
+    const sameKey = c && cache.key === key;
+    const covers = sameKey && coversView(c, v);
     const ratio = c ? cam.scale / c.s : 1;
+    // A half-painted next cache is dropped once the layers, the zoom or the comparison change under it.
+    if (prep.vp && (prep.key !== key || prep.vp.s !== cam.scale || state.compare)) prep.vp = null;
     // Re-render when the cache misses the view, when the zoom has settled, or when a zoom-in gets too blurry.
     // A pinch counts as moving: the scale changes every pointer event, and re-rendering each one would stall.
     const settling = moving || gestureZoom || !!drag;
     if (!covers || (!settling && Math.abs(ratio - 1) > 1e-3) || ratio > 2) {
-      // A pure pan (same layer, same zoom) that ran off an edge: lead the new cache in that direction.
-      const pan = sameKey && cam.scale === c.s && !gestureZoom
-        ? [v.x0 < c.x0 ? -1 : v.x1 > c.x1 ? 1 : 0, v.y0 < c.y0 ? -1 : v.y1 > c.y1 ? 1 : 0] : null;
-      renderStatic(pan);
-      if (!settling) scheduleWarm();
+      if (prep.vp && coversView(prep.vp, v)) {
+        // The pan outran the next cache: finish it now (only the bands still missing).
+        stepPrep(Infinity);
+        swapPrep();
+      } else {
+        prep.vp = null;
+        // A pure pan (same layer, same zoom) that ran off an edge: lead the new cache in that direction.
+        const pan = sameKey && cam.scale === c.s && !gestureZoom
+          ? [v.x0 < c.x0 ? -1 : v.x1 > c.x1 ? 1 : 0, v.y0 < c.y0 ? -1 : v.y1 > c.y1 ? 1 : 0] : null;
+        renderStatic(pan);
+        if (!settling) scheduleWarm();
+      }
     }
 
     const vp = cache.vp;
@@ -320,6 +399,22 @@ async function main() {
     if (overlays.length) drawOverlays(ctx, cam, overlays, app, { dpr, zMin: 100 });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     minimap.draw();
+
+    // A pan nearing the cache edge: paint the next cache ahead of it, a band per frame, until it can be swapped in.
+    if (!state.compare && !gestureZoom && cache.key === key && cache.vp.s === cam.scale) {
+      if (!prep.vp && lastCam) {
+        const lead = prepLead(v, cache.vp, cam.x - lastCam[0], cam.y - lastCam[1]);
+        if (lead) startPrep(lead, key);
+      }
+      if (prep.vp) {
+        if (stepPrep(PREP_FRAME_MS)) {
+          if (coversView(prep.vp, cam.view())) swapPrep();
+          else prep.vp = null;
+        }
+        requestDraw();
+      }
+    }
+    lastCam = [cam.x, cam.y];
     record(perf.frame, performance.now() - t0);
   }
 

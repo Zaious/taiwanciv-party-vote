@@ -90,6 +90,9 @@ function layerOpts(ctx, vp, w, opts, extra) {
  *                   app.registerStaticLayer in main.js), drawn at their z among the steps below (see Z)
  *   app             handed to the layers as o.app
  *   snapshot        true when drawing a share image (layers see o.snapshot)
+ *   band            optional {py0, py1}: repaint only these device-pixel rows of the canvas (the rest is left as
+ *                   it is). World-space work is culled to the band; screen-space labels and resources still lay
+ *                   out against the whole vp, so a canvas painted band by band matches a single full render.
  *
  * A layer's draw(ctx, vp, w, o) starts in world units (km; o.screen() / o.world() switch transforms) with ctx saved
  * and restored around it. o = {Rpx, s, dpr, lod, lens, selectedCity, showResources, snapshot, app, cells, range,
@@ -155,7 +158,10 @@ function fillHexesBatched(ctx, grid, cells, K, colorOf, skip) {
     if (!list) { list = []; byColor.set(col, list); }
     list.push(i);
   }
-  for (const [col, list] of byColor) {
+  // Colours in a fixed order: the grown hexes overlap their neighbours slightly, so which colour lands on top must
+  // not depend on which cells happen to be in view (a cache painted band by band has to match a full render).
+  for (const col of [...byColor.keys()].sort()) {
+    const list = byColor.get(col);
     ctx.beginPath();
     for (const i of list) {
       const x = grid.cx(i), y = grid.cy(i);
@@ -388,7 +394,14 @@ export function drawStatic(ctx, vp, w, opts) {
   const Rpx = R * s;
   const lod = lodFor(Rpx);
   const W = w.raw.width, H = w.raw.height;
-  const { r0, r1, c0, c1 } = grid.range(vp.x0, vp.y0, vp.x1, vp.y1);
+  // cvp: the part of vp whose world-space content is painted (all of it, or one band of rows plus a hex of room;
+  // grid.range adds a row of cells on each side and the city tiles their own 3R for tall skylines).
+  const band = opts.band || null;
+  const cvp = band
+    ? { ...vp, y0: vp.y0 + band.py0 / (dpr * s) - R, y1: vp.y0 + band.py1 / (dpr * s) + R }
+    : vp;
+  const full = grid.range(vp.x0, vp.y0, vp.x1, vp.y1);
+  const { r0, r1, c0, c1 } = band ? grid.range(cvp.x0, cvp.y0, cvp.x1, cvp.y1) : full;
   const worldT = () => ctx.setTransform(dpr * s, 0, 0, dpr * s, -vp.x0 * dpr * s, -vp.y0 * dpr * s);
 
   const T = opts.timings; // optional {section: ms} for profiling
@@ -400,6 +413,13 @@ export function drawStatic(ctx, vp, w, opts) {
     tMark = t;
   };
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (band) {
+    // Whole device-pixel rows: the clip edges are exact, so neighbouring bands meet without a seam.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, band.py0, ctx.canvas.width, band.py1 - band.py0);
+    ctx.clip();
+  }
   ctx.fillStyle = OCEAN_BG;
   ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   worldT();
@@ -501,7 +521,7 @@ export function drawStatic(ctx, vp, w, opts) {
   lap("grid");
   upTo(Z.GLYPHS);
   if (!opts.lens && !useBackdrop && Rpx > GLYPHS_MIN_RPX) drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod });
-  if (villageActive) opts.villages.draw(ctx, vp, opts);
+  if (villageActive) opts.villages.draw(ctx, cvp, opts);
   drawNominationHatch(ctx, cells, w, opts, K, s);
   lap("glyphs");
 
@@ -511,15 +531,16 @@ export function drawStatic(ctx, vp, w, opts) {
   ctx.beginPath();
   ctx.rect(0, 0, W, H);
   ctx.clip();
-  drawRivers(ctx, w, { s, Rpx, lod, lens: !!opts.lens });
-  drawBorders(ctx, w, s, Rpx, !!opts.lens);
+  const view = [cvp.x0 - R, cvp.y0 - R, cvp.x1 + R, cvp.y1 + R]; // lines and rivers beyond it are skipped
+  drawRivers(ctx, w, { s, Rpx, lod, lens: !!opts.lens, view });
+  drawBorders(ctx, w, s, Rpx, !!opts.lens, view);
   drawVoteBubbles(ctx, vp, w, opts);
   ctx.restore();
 
   // 6. City tiles.
   lap("rivers+borders");
   upTo(Z.CITIES);
-  drawCityTiles(ctx, w, Rpx, s, lod, opts.selectedCity || null, vp);
+  drawCityTiles(ctx, w, Rpx, s, lod, opts.selectedCity || null, cvp);
   lap("cities");
 
   // 7. Sea mist around the edges of the known world.
@@ -530,7 +551,7 @@ export function drawStatic(ctx, vp, w, opts) {
   // 8. Screen-space bits: resources, then the big state names.
   upTo(Z.RESOURCES);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const placed = opts.showResources && w.resources ? drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, opts.resourceFilter) : [];
+  const placed = opts.showResources && w.resources ? drawResources(ctx, vp, w, full.r0, full.r1, full.c0, full.c1, Rpx, opts.resourceFilter) : [];
   if (opts.hits) opts.hits.resources = placed;
   lap("resources");
   upTo(Z.LABELS);
@@ -539,6 +560,7 @@ export function drawStatic(ctx, vp, w, opts) {
   if (opts.labels !== false) drawStateLabels(ctx, vp, w, Rpx);
   lap("labels");
   upTo(Infinity);
+  if (band) ctx.restore();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
@@ -637,11 +659,15 @@ function drawEdgeFog(ctx, vp, W, H) {
 }
 
 
-function drawBorders(ctx, w, s, Rpx, lens) {
+function drawBorders(ctx, w, s, Rpx, lens, view = null) {
+  const [vx0, vy0, vx1, vy1] = view || [-Infinity, -Infinity, Infinity, Infinity];
   // Inner colour band per state (Civ-style), then council constituency sub-borders and strong county borders.
   for (const [st, segs] of w.bands) {
     ctx.beginPath();
     for (let k = 0; k < segs.length; k += 8) {
+      const xa = Math.min(segs[k], segs[k + 2], segs[k + 4], segs[k + 6]), xb = Math.max(segs[k], segs[k + 2], segs[k + 4], segs[k + 6]);
+      const ya = Math.min(segs[k + 1], segs[k + 3], segs[k + 5], segs[k + 7]), yb = Math.max(segs[k + 1], segs[k + 3], segs[k + 5], segs[k + 7]);
+      if (xb < vx0 || xa > vx1 || yb < vy0 || ya > vy1) continue;
       ctx.moveTo(segs[k], segs[k + 1]);
       ctx.lineTo(segs[k + 2], segs[k + 3]);
       ctx.lineTo(segs[k + 6], segs[k + 7]);
@@ -655,18 +681,18 @@ function drawBorders(ctx, w, s, Rpx, lens) {
   if (w.councilLines?.length) {
     ctx.save();
     ctx.setLineDash([4 / s, 3 / s]);
-    strokeSegs(ctx, w.councilLines, "rgba(18,14,10,.45)", Math.max(0.85, Math.min(1.6, Rpx * 0.06)) / s);
-    strokeSegs(ctx, w.councilLines, "rgba(255,244,218,.42)", Math.max(0.55, Math.min(1.1, Rpx * 0.04)) / s);
+    strokeSegs(ctx, w.councilLines, "rgba(18,14,10,.45)", Math.max(0.85, Math.min(1.6, Rpx * 0.06)) / s, view);
+    strokeSegs(ctx, w.councilLines, "rgba(255,244,218,.42)", Math.max(0.55, Math.min(1.1, Rpx * 0.04)) / s, view);
     ctx.restore();
   }
   // The smoothed shore (render/art/water.js drawShore) draws the waterline; a stroke along the hex edges here would
   // bring the hex staircase back, so it is only drawn when hexes are too small for the shore pass's lobes.
-  if (Rpx < 4) strokeSegs(ctx, w.coastLines, "rgba(240,226,180,.5)", 1.1 / s);
+  if (Rpx < 4) strokeSegs(ctx, w.coastLines, "rgba(240,226,180,.5)", 1.1 / s, view);
   // Stronger county borders: dark casing + crisp warm inner line so county divisions always read clearly.
   const stateW = Math.max(1.6, Math.min(3.4, Rpx * 0.14)) / s;
-  strokeSegs(ctx, w.stateLines, "rgba(10,8,5,.82)", stateW);
-  strokeSegs(ctx, w.stateLines, "rgba(255,242,205,.55)", stateW * 0.42);
-  strokeSegs(ctx, w.nationLines, "rgba(255,232,160,.85)", Math.max(1.2, Math.min(3, Rpx * 0.12)) / s);
+  strokeSegs(ctx, w.stateLines, "rgba(10,8,5,.82)", stateW, view);
+  strokeSegs(ctx, w.stateLines, "rgba(255,242,205,.55)", stateW * 0.42, view);
+  strokeSegs(ctx, w.nationLines, "rgba(255,232,160,.85)", Math.max(1.2, Math.min(3, Rpx * 0.12)) / s, view);
 }
 
 

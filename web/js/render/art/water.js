@@ -802,7 +802,7 @@ function ribbon(P, p, halfWidth) {
   P.closePath();
 }
 
-export function drawRivers(ctx, w, { s, Rpx, lod, lens = false }) {
+export function drawRivers(ctx, w, { s, Rpx, lod, lens = false, view: viewOpt = null }) {
   const R = w.grid?.R ?? (Rpx && s ? Rpx / s : 25);
   Rpx = Rpx ?? R * s;
   lod = lod ?? lodFor(Rpx);
@@ -812,7 +812,7 @@ export function drawRivers(ctx, w, { s, Rpx, lod, lens = false }) {
     drawShore(ctx, w, q.cells, { ...q.opts, s, Rpx, lod, lens });
   }
   const rivers = prepRivers(w);
-  const view = visibleRect(ctx);
+  const view = viewOpt || visibleRect(ctx); // viewOpt: [x0, y0, x1, y1] km, when only part of the canvas is painted
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
@@ -879,11 +879,23 @@ function strokePolyline(ctx, p) {
 }
 
 /** Stroke flat [x0, y0, x1, y1, ...] segment pairs in one path. */
-export function strokeSegs(ctx, segs, style, width) {
+// view: optional [x0, y0, x1, y1] (km); segments wholly to one side of it are skipped. Each segment is its own
+// subpath, so dashes look the same with or without the culling.
+export function strokeSegs(ctx, segs, style, width, view = null) {
   ctx.beginPath();
-  for (let k = 0; k < segs.length; k += 4) {
-    ctx.moveTo(segs[k], segs[k + 1]);
-    ctx.lineTo(segs[k + 2], segs[k + 3]);
+  if (view) {
+    const x0 = view[0] - width, y0 = view[1] - width, x1 = view[2] + width, y1 = view[3] + width;
+    for (let k = 0; k < segs.length; k += 4) {
+      const ax = segs[k], ay = segs[k + 1], bx = segs[k + 2], by = segs[k + 3];
+      if ((ax < x0 && bx < x0) || (ax > x1 && bx > x1) || (ay < y0 && by < y0) || (ay > y1 && by > y1)) continue;
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+    }
+  } else {
+    for (let k = 0; k < segs.length; k += 4) {
+      ctx.moveTo(segs[k], segs[k + 1]);
+      ctx.lineTo(segs[k + 2], segs[k + 3]);
+    }
   }
   ctx.strokeStyle = style;
   ctx.lineWidth = width;
