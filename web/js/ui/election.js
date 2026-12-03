@@ -45,7 +45,12 @@ export function resolveElection(raw, { campMode = false, alliance = [], states =
     parties.unshift({ id: "ally", name: names.join("＋"), short: shorts.join("＋"), color: ALLY_COLOR });
   }
 
-  const popByFips = new Map((states || []).map((s) => [s.fips, s.population || 0]));
+  const rawPopMap = raw.population_by_county || null;
+  const popByFips = new Map(
+    rawPopMap
+      ? Object.entries(rawPopMap)
+      : (states || []).map((s) => [s.fips, s.population || 0])
+  );
   const mayors = {};
   const summaryMayors = {};
   const summaryPop = {};
@@ -463,6 +468,13 @@ export function openElectionReport(election, rawElection, w, {
   const isNat = election.kind === "national";
   const natPres = election.national_president;
   const pr = election.pr;
+  const popYear = election.population_year || 2025;
+  const popTotalAll = election.population_total || popTotal;
+  const electorateAll = election.electorate_total || Object.values(election.mayors || {}).reduce((s, m) => s + (m.electorate || 0), 0);
+  const demoLine = [
+    popTotalAll ? `${popYear} 年底戶籍人口 <b>${int(popTotalAll)}</b> 人` : null,
+    electorateAll ? `${yr} 全國選舉人數 <b>${int(electorateAll)}</b> 人` : null,
+  ].filter(Boolean).join(" · ");
 
   let sectionsHtml = "";
   if (isNat) {
@@ -491,7 +503,7 @@ export function openElectionReport(election, rawElection, w, {
   } else {
     sectionsHtml = `
       <section><h3>縣市長（22 席）</h3>${seatBar(idx, mayorTally, 22)}
-        ${popTotal ? `<h4>執政人口</h4>${seatBar(idx, pop, popTotal, "人")}` : ""}</section>
+        ${popTotal ? `<h4>執政人口（${popYear} 年底戶籍人口）</h4>${seatBar(idx, pop, popTotal, "人")}` : ""}</section>
       <section><h3>縣市議員（${int(councilTotal)} 席）</h3>${seatBar(idx, councilTally, councilTotal)}</section>
       <section><h3>各縣市長當選人</h3>
         <table class="el-table er-table"><thead><tr><th>縣市</th><th>當選人</th><th>政黨</th><th>得票率</th><th>領先</th></tr></thead><tbody>${rows}</tbody></table>
@@ -518,6 +530,7 @@ export function openElectionReport(election, rawElection, w, {
       <p class="muted er-ctrl-hint">聯盟只存在你的畫面與網址參數（<code>#ally=…</code>），不寫回任何資料檔。勾選 2 個以上政黨即合併計算。</p>
     </div>
     <p class="muted">${esc(election.vintage || "")}。地圖上縣市的疆界色＝${isNat ? "該縣市總統最高票政黨" : "當選縣市長的政黨"}。</p>
+    ${demoLine ? `<p class="el-facts">${demoLine}</p>` : ""}
     ${sectionsHtml}
     <p class="muted">資料：中央選舉委員會計票資訊網站（${esc((election.files || []).join("、"))}）。得票率＝候選人得票 ÷ 有效票。</p>`;
   el.hidden = false;

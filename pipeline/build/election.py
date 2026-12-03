@@ -123,6 +123,9 @@ def _build_county_election(
     cec = cec_payload["data"]
     kind = "national" if year in NATIONAL_YEARS else "local"
     growth = Growth(ris)
+    pop_year = min(year, 2025)
+    pop_by_county: dict[str, int] = dict((ris.get("counties_by_year") or {}).get(str(pop_year)) or {})
+    pop_total: int | None = (ris.get("nation_by_year") or {}).get(str(pop_year))
     extra_parties: dict[str, dict] = {}
     used_party_ids: set[str] = set()
     consensus_entries, camp_by_id = _load_consensus(year, extra_parties)
@@ -164,7 +167,7 @@ def _build_county_election(
                 winner_party = pid
         if winner_party is not None:
             summary_mayors[winner_party] += 1
-            pop = growth.population(county)
+            pop = pop_by_county.get(county) if county in pop_by_county else growth.population(county)
             if pop is not None:
                 summary_pop[winner_party] += int(round(pop))
         mayors_out[county] = {
@@ -436,6 +439,7 @@ def _build_county_election(
         for geoid, rec in sorted(town_nom.items())
     }
 
+    electorate_total = sum((m.get("electorate") or 0) for m in mayors_out.values())
     election_doc = {
         "version": 1,
         "year": year,
@@ -446,6 +450,10 @@ def _build_county_election(
         "retrieved": cec.get("retrieved"),
         "sources": [source_id],
         "files": cec_payload.get("files") or [],
+        "population_year": pop_year,
+        "population_total": pop_total,
+        "population_by_county": pop_by_county,
+        "electorate_total": electorate_total,
         "parties": parties,
         "mayors": mayors_out,
         "councils": councils_out,

@@ -971,9 +971,23 @@ async function main() {
       const ry = Number(state.compareMode.slice(5));
       await loadYearBundle(ry);
     }
+    // Sync 22 county banner populations to the selected election year's registered population.
+    const popByCounty = rawElection.population_by_county;
+    if (popByCounty) {
+      const fipsByStateIdx = w.raw.states.map((s) => s.fips);
+      for (const c of cities) {
+        const fips = fipsByStateIdx[c.state];
+        if (fips && popByCounty[fips]) c.pop = popByCounty[fips];
+      }
+      if (states) {
+        for (const s of states) {
+          if (popByCounty[s.fips]) s.population = popByCounty[s.fips];
+        }
+      }
+    }
     syncCompareLabels();
     renderYearBar();
-    updateTurn(rawElection);
+    updateTurn(rawElection, nation);
     setElectionView({ campMode: state.campMode, alliance: state.alliance });
     if (!fromHash) url.schedule();
   }
@@ -1950,7 +1964,7 @@ async function main() {
     set: (v) => setElectionView({ alliance: v ? v.split(",").filter(Boolean) : [] }),
   });
   renderTopbar(nation);
-  updateTurn(rawElection);
+  updateTurn(rawElection, nation);
   renderYearBar();
   syncCompareLabels();
   syncElectionStrip();

@@ -23,15 +23,28 @@ export function renderTopbar(nation) {
   document.getElementById("turn").innerHTML = `回合 <b>${esc(nation.year ?? "")}</b>`;
 }
 
-export function updateTurn(rawElection) {
+export function updateTurn(rawElection, nation) {
   const el = document.getElementById("turn");
   if (!el || !rawElection) return;
   const yr = rawElection.year ?? "";
   const kindLabel = rawElection.kind === "national" ? "總統與立委" : "九合一地方";
-  const electorate = Object.values(rawElection.mayors || {}).reduce((s, m) => s + (m.electorate || 0), 0);
+  const electorate = rawElection.electorate_total || Object.values(rawElection.mayors || {}).reduce((s, m) => s + (m.electorate || 0), 0);
+  const popYear = rawElection.population_year || nation?.year || 2025;
+  const popTotal = rawElection.population_total || nation?.nation?.population || 0;
   const elStr = electorate ? ` · 選舉人數 ${electorate.toLocaleString("zh-TW")}` : "";
   el.innerHTML = `回合 <b>${esc(yr)}</b> · ${kindLabel}`;
   el.title = `${rawElection.vintage || `${yr} ${kindLabel}`}${elStr}`;
+
+  // Sync topbar population pill with the selected election year's registered population (+ electorate in tooltip)
+  const popBtn = document.querySelector('#yields button[data-report="population"]');
+  if (popBtn && popTotal) {
+    const valSpan = popBtn.querySelectorAll("span")[1];
+    const fmt = `${Math.round(popTotal / 1e4).toLocaleString("zh-TW")}萬`;
+    if (valSpan) valSpan.textContent = fmt;
+    const tip = `${popYear} 年底戶籍人口：${popTotal.toLocaleString("zh-TW")} 人${electorate ? `｜${yr} 選舉人數：${electorate.toLocaleString("zh-TW")} 人` : ""}。點擊查看報告。`;
+    popBtn.title = tip;
+    popBtn.setAttribute("aria-label", tip);
+  }
 }
 
 // Phones scroll the whole bar sideways. Mark which ends have more to show (.more-l / .more-r) so CSS can fade
