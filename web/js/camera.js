@@ -126,7 +126,7 @@ export class Camera {
         const [px, py, pw] = f.path(easeInOut(f.t));
         this.x = px;
         this.y = py;
-        this.scale = Math.max(this.minScale * 0.85, this.w / pw);
+        this.scale = Math.max(this.minScale, this.w / pw);
       }
       this.clamp();
     }
@@ -143,8 +143,12 @@ export class Camera {
   }
 
   clamp() {
-    this.x = Math.min(this.worldW, Math.max(0, this.x));
-    this.y = Math.min(this.worldH, Math.max(0, this.y));
+    const hw = this.w / (2 * this.scale);
+    const hh = this.h / (2 * this.scale);
+    if (hw * 2 >= this.worldW) this.x = this.worldW / 2;
+    else this.x = Math.min(this.worldW - hw, Math.max(hw, this.x));
+    if (hh * 2 >= this.worldH) this.y = this.worldH / 2;
+    else this.y = Math.min(this.worldH - hh, Math.max(hh, this.y));
   }
 
   view() {

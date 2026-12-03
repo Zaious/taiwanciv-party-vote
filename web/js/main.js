@@ -339,32 +339,39 @@ async function main() {
     return s > 0 && Number.isFinite(s) ? s : cam.scale || 1;
   };
   const fitScale = () => fitIn(visibleArea(false, false));
-  // The furthest zoom-out allowed: a bit beyond the home view, and always far enough that the whole country fits
-  // beside open docks (an advisor dashboard at 1024 px leaves only ~560 px of map).
-  function updateMinScale(fs = fitScale()) {
-    const base = fs * (isPortraitPhone() ? 0.9 : 0.6);
-    const d = dockState();
-    const docked = d.open ? fitIn(visibleArea(false, d), 0.08) * 0.9 : Infinity;
-    cam.minScale = Math.min(base, docked);
+  // Furthest zoom-out: at least one axis stays flush with the viewport edges (never void on both axes).
+  function updateMinScale() {
+    const contain = Math.min(cam.w / world.width, cam.h / world.height);
+    cam.minScale = Math.max(1e-4, contain);
   }
   // Centre and scale of the home view.
+  // On desktop landscape, start full-bleed (zero void on all 4 sides) centered on Taipei / Northern Taiwan;
+  // zooming out still reaches the full-island contain view.
   function homeView() {
     const fs = fitScale();
-    const s = isPortraitPhone() ? fs * PORTRAIT_ZOOM : fs;
     const a = visibleArea(false, false);
+    if (!isPortraitPhone() && cam.w > 700 && cam.w > cam.h) {
+      const cover = Math.max(cam.w / world.width, cam.h / world.height);
+      const s = Math.max(cover, fs);
+      const taipei = cities.find((c) => c.capital || c.id === "63000");
+      const cx = taipei ? taipei.x : (landBox.x0 + landBox.x1) / 2;
+      const cy = taipei ? taipei.y + 380 : (landBox.y0 + landBox.y1) / 2;
+      return { x: cx - ((a.x0 + a.x1) / 2 - cam.w / 2) / s, y: cy - ((a.y0 + a.y1) / 2 - cam.h / 2) / s, s, fs };
+    }
+    const s = isPortraitPhone() ? fs * PORTRAIT_ZOOM : fs;
     const cx = (landBox.x0 + landBox.x1) / 2, cy = (landBox.y0 + landBox.y1) / 2;
-    // Put the land's centre in the middle of the visible area, not of the whole canvas.
     return { x: cx - ((a.x0 + a.x1) / 2 - cam.w / 2) / s, y: cy - ((a.y0 + a.y1) / 2 - cam.h / 2) / s, s, fs };
   }
   function home() {
     if (!(cam.w > 160 && cam.h > 160)) return false; // hidden or still being laid out
     const h = homeView();
     cam.stop();
-    cam.scale = h.s;
+    updateMinScale();
+    cam.scale = cam.clampScale(h.s);
     cam.fitScale = h.fs;
-    updateMinScale(h.fs);
     cam.x = h.x;
     cam.y = h.y;
+    cam.clamp();
     return true;
   }
 
@@ -376,7 +383,11 @@ async function main() {
     cam.resize(cw, ch);
     // Keep refitting until the user has moved the map (the first layout may be tiny or hidden).
     if (!userMoved || !(cam.scale > 0)) home();
-    else updateMinScale();
+    else {
+      updateMinScale();
+      cam.scale = cam.clampScale(cam.scale);
+      cam.clamp();
+    }
     requestDraw();
     events.emit("resize", { w: cam.w, h: cam.h, dpr });
   }
@@ -1092,7 +1103,7 @@ async function main() {
     if (city) showCityTooltip(mx, my, city);
     else if (tip != null && tip !== "") showHtmlTooltip(mx, my, tip);
     else if (villageZoom() && villages.ready()) {
-      const [wx, wy] = cam.screenToWorld(mx, my);
+      const [wx, wy] = cam.toWorld(mx, my);
       const v = villages.hit(wx, wy);
       if (v) showHtmlTooltip(mx, my, villages.tooltipHtml(v, {
         viewElection: election, rawElection, campMode: state.campMode, alliance: state.alliance,
@@ -1198,7 +1209,7 @@ async function main() {
       if (modes.mode && layerClick()) return;
       if (banner) selectCity(banner);
       else if (villageZoom() && villages.ready()) {
-        const [wx, wy] = cam.screenToWorld(mx, my);
+        const [wx, wy] = cam.toWorld(mx, my);
         const v = villages.hit(wx, wy);
         if (v) selectVillage(v);
         else if (city) selectCity(city);
