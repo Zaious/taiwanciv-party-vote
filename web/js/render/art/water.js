@@ -555,7 +555,7 @@ export function drawShore(ctx, w, cells, opts = {}) {
   const px = (v) => v / s;
   const near = atLeast(lod, "near"), close = lod === "close";
   const K = grid.corners;
-  const view = visibleRect(ctx);
+  const view = opts.view || visibleRect(ctx); // opts.view: [x0, y0, x1, y1] km, when only part of the canvas is painted
 
   // 1. Lobes: wedges (cell centre → shore edge) in the neighbour's colour, clipped to the region they change to.
   if (Rpx >= 4) {
@@ -809,7 +809,7 @@ export function drawRivers(ctx, w, { s, Rpx, lod, lens = false, view: viewOpt = 
   // The shore queued by drawWater() goes first: it must follow the land tiles, and the rivers run over it.
   if (pendingShore && pendingShore.w === w) {
     const q = pendingShore;
-    drawShore(ctx, w, q.cells, { ...q.opts, s, Rpx, lod, lens });
+    drawShore(ctx, w, q.cells, { ...q.opts, s, Rpx, lod, lens, view: viewOpt });
   }
   const rivers = prepRivers(w);
   const view = viewOpt || visibleRect(ctx); // viewOpt: [x0, y0, x1, y1] km, when only part of the canvas is painted

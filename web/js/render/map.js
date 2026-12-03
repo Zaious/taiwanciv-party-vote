@@ -16,7 +16,7 @@ import { LABEL_FONT, LABEL_SPACING, stateIndex, stateOutline } from "../world.js
 import { drawIcon, hasIcon } from "../icons.js";
 import { drawTerrainGlyphs, GLYPHS_MIN_RPX } from "./art/terrain.js";
 import { drawCityTile, cityTileVisible, cityIsDot, metroSpill } from "./art/city.js";
-import { drawWater, drawRivers, strokeSegs } from "./art/water.js";
+import { drawWater, drawRivers, drawShore, strokeSegs } from "./art/water.js";
 import { lodFor } from "./art/lod.js";
 import { VILLAGE_MIN_RPX } from "./villages.js";
 
@@ -464,7 +464,8 @@ export function drawStatic(ctx, vp, w, opts) {
 
   // 1. Water tiles + depth blend + ocean texture: blit pre-baked backdrop in <1 ms instead of
   //    drawing 8,800 water hexes & thousands of radial gradients on every pan/zoom cache rebuild.
-  if (opts.lens || Rpx <= 22) {
+  const waterBaked = !!opts.lens || Rpx <= 22;
+  if (waterBaked) {
     ctx.drawImage(getWaterBackdrop(w), 0, 0, W, H);
   } else {
     fillHexesBatched(ctx, grid, cells, K, (i) => w.colors[i], (i) => !w.water[i]);
@@ -532,6 +533,10 @@ export function drawStatic(ctx, vp, w, opts) {
   ctx.rect(0, 0, W, H);
   ctx.clip();
   const view = [cvp.x0 - R, cvp.y0 - R, cvp.x1 + R, cvp.y1 + R]; // lines and rivers beyond it are skipped
+  // The baked water has no shore of its own (drawWater only queues it, for after the land), so it is drawn here, for
+  // every render. Calling drawShore also drops the shore the bake left queued, which used to be drawn by the first
+  // render only, so the coastline vanished at the first re-render.
+  if (waterBaked) drawShore(ctx, w, cells, { s, Rpx, lod, lens: !!opts.lens, view });
   drawRivers(ctx, w, { s, Rpx, lod, lens: !!opts.lens, view });
   drawBorders(ctx, w, s, Rpx, !!opts.lens, view);
   drawVoteBubbles(ctx, vp, w, opts);
