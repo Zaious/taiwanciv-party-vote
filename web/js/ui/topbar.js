@@ -20,7 +20,18 @@ export function renderTopbar(nation) {
   if (typeof ResizeObserver === "function") new ResizeObserver(check).observe(el);
   check();
   watchBarOverflow(document.getElementById("topbar"));
-  document.getElementById("turn").innerHTML = `回合 <b>${esc(nation.year ?? "")}</b>${nation.vintage ? ` · ${esc(nation.vintage)}` : ""}`;
+  document.getElementById("turn").innerHTML = `回合 <b>${esc(nation.year ?? "")}</b>`;
+}
+
+export function updateTurn(rawElection) {
+  const el = document.getElementById("turn");
+  if (!el || !rawElection) return;
+  const yr = rawElection.year ?? "";
+  const kindLabel = rawElection.kind === "national" ? "總統與立委" : "九合一地方";
+  const electorate = Object.values(rawElection.mayors || {}).reduce((s, m) => s + (m.electorate || 0), 0);
+  const elStr = electorate ? ` · 選舉人數 ${electorate.toLocaleString("zh-TW")}` : "";
+  el.innerHTML = `回合 <b>${esc(yr)}</b> · ${kindLabel}`;
+  el.title = `${rawElection.vintage || `${yr} ${kindLabel}`}${elStr}`;
 }
 
 // Phones scroll the whole bar sideways. Mark which ends have more to show (.more-l / .more-r) so CSS can fade

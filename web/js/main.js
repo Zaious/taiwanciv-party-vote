@@ -2,7 +2,7 @@ import { Camera } from "./camera.js";
 import { prepareWorld, applyLens, updateStateElectionColors, updateCouncilDistrictBorders, stateIndex } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
-import { renderTopbar } from "./ui/topbar.js";
+import { renderTopbar, updateTurn } from "./ui/topbar.js";
 import {
   renderElectionStrip, openElectionReport, openConsensusModal, openSplitScatterModal,
   resolveElection, applyElectionToLenses,
@@ -973,6 +973,7 @@ async function main() {
     }
     syncCompareLabels();
     renderYearBar();
+    updateTurn(rawElection);
     setElectionView({ campMode: state.campMode, alliance: state.alliance });
     if (!fromHash) url.schedule();
   }
@@ -1949,6 +1950,7 @@ async function main() {
     set: (v) => setElectionView({ alliance: v ? v.split(",").filter(Boolean) : [] }),
   });
   renderTopbar(nation);
+  updateTurn(rawElection);
   renderYearBar();
   syncCompareLabels();
   syncElectionStrip();

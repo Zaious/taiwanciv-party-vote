@@ -41,46 +41,17 @@ export function install(app) {
   const layers = makeLayers(model, on, { tips, app });
   for (const l of layers) app.registerStaticLayer(l);
 
-  // Switches: one per toggle whose file is (or may still be) there. `removers` holds the ones in the menu.
-  const removers = new Map();
-  const addToggle = (t, data) => {
-    // Adding an id again replaces its switch in place (same position in the menu, same state).
-    removers.set(t.id, app.ui.addMapToggle({
-      id: t.id, label: t.label, icon: t.icon, title: t.title(data), default: t.def,
-      get: () => on[t.id],
-      set: (v) => {
-        on[t.id] = !!v;
-        app.requestDraw();
-      },
-    }));
-  };
-  const dropToggle = (t) => {
-    removers.get(t.id)?.();
-    removers.delete(t.id);
-    app.ui.setMapToggle?.(t.id, null); // the URL forgets a layer this build does not have
-  };
-  const known = (file) => app.data[file] !== undefined; // loaded already (null = the file does not exist)
+  // taiwanciv-party-vote: ports & airports stay on permanently as map landmarks; omit the single-item "圖層 (1)" menu button.
+  const known = (file) => app.data[file] !== undefined;
   const requested = (file) => TOGGLES.some((t) => t.file === file && t.request !== false);
-  for (const t of TOGGLES) {
-    // Before its file arrives a switch is shown (so a link's layers= applies at once), unless the file is never asked for.
-    if (known(t.file) ? app.data[t.file] : t.request !== false) addToggle(t, app.data[t.file]);
-    else dropToggle(t);
-  }
-
   const apply = (name, data) => {
     model.setData(name, data);
-    for (const t of TOGGLES) {
-      if (t.file !== name) continue;
-      if (data) addToggle(t, data); // again, now with the file's own words in the tooltip
-      else dropToggle(t);
-    }
     app.requestDraw();
   };
   for (const name of FILES) {
     if (known(name)) apply(name, app.data[name]);
     else if (requested(name)) app.loadData(name).then((d) => apply(name, d), (err) => { console.warn(`map layers: ${name} failed to load`, err); apply(name, null); });
   }
-  // A file this extension does not ask for (military) still shows up here if something else loads it.
   app.on?.("data", ({ name, data } = {}) => {
     if (FILES.includes(name) && !requested(name) && (model.data[name] ?? null) !== (data || null)) apply(name, data);
   });
