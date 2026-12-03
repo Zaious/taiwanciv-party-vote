@@ -149,6 +149,7 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
   const lMayorWin = lensFile.lenses.find((l) => l.id === "mayor_winner");
   const lMayorMargin = lensFile.lenses.find((l) => l.id === "mayor_margin");
   const lCouncilWin = lensFile.lenses.find((l) => l.id === "council_winner");
+  const lCouncilDistWin = lensFile.lenses.find((l) => l.id === "council_dist_winner");
   const lSplitBiv = lensFile.lenses.find((l) => l.id === "split_bivar");
   const lSplitKmt = lensFile.lenses.find((l) => l.id === "split_kmt");
   const lSplitDpp = lensFile.lenses.find((l) => l.id === "split_dpp");
@@ -159,11 +160,19 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
   ].filter(Boolean).join(" · ");
 
   const vMW = lMayorWin ? new Array(n).fill(null) : null;
+  const iMW = lMayorWin ? new Array(n).fill(null) : null;
   const vMM = lMayorMargin ? new Array(n).fill(null) : null;
   const vCW = lCouncilWin ? new Array(n).fill(null) : null;
+  const iCW = lCouncilWin ? new Array(n).fill(null) : null;
+  const vCDW = lCouncilDistWin ? new Array(n).fill(null) : null;
+  const iCDW = lCouncilDistWin ? new Array(n).fill(null) : null;
   const vSB = lSplitBiv ? new Array(n).fill(null) : null;
   const vSK = lSplitKmt ? new Array(n).fill(null) : null;
   const vSD = lSplitDpp ? new Array(n).fill(null) : null;
+
+  const intensityOf = (margin) => 0.36 + 0.64 * Math.min(1, Math.max(0, margin / 0.35));
+  const cdMap = rawElection.council_districts || {};
+  const cdStats = rawElection.council_district_stats || {};
 
   const kmtKey = allySet.size >= 2 && allySet.has("kmt") ? "ally" : "kmt";
   const dppKey = allySet.size >= 2 && allySet.has("dpp") ? "ally" : "dpp";
@@ -172,21 +181,36 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     if (owner[i] < 0) continue;
     const ci = cellCounty[i];
     if (ci < 0 || !counties[ci]) continue;
-    const tr = towns[counties[ci].geoid];
+    const geoid = counties[ci].geoid;
+    const tr = towns[geoid];
     if (!tr) continue;
     const mRaw = campMode && tr.mc ? tr.mc : tr.m;
     const cRaw = campMode && tr.cc ? tr.cc : tr.c;
     const mSorted = fold(mRaw);
     const cSorted = fold(cRaw);
     if (mSorted.length && mSorted[0][1] > 0) {
-      if (vMW) vMW[i] = catIdx.has(mSorted[0][0]) ? catIdx.get(mSorted[0][0]) : otherIdx;
-      if (vMM && tr.mv > 0) {
-        const second = mSorted[1]?.[1] || 0;
-        vMM[i] = Math.round(((mSorted[0][1] - second) / tr.mv) * 10000) / 10000;
+      const mMargin = tr.mv > 0 ? (mSorted[0][1] - (mSorted[1]?.[1] || 0)) / tr.mv : 0;
+      if (vMW) {
+        vMW[i] = catIdx.has(mSorted[0][0]) ? catIdx.get(mSorted[0][0]) : otherIdx;
+        iMW[i] = intensityOf(mMargin);
       }
+      if (vMM && tr.mv > 0) vMM[i] = Math.round(mMargin * 10000) / 10000;
     }
     if (vCW && cSorted.length && cSorted[0][1] > 0) {
+      const cMargin = tr.cv > 0 ? (cSorted[0][1] - (cSorted[1]?.[1] || 0)) / tr.cv : 0;
       vCW[i] = catIdx.has(cSorted[0][0]) ? catIdx.get(cSorted[0][0]) : otherIdx;
+      iCW[i] = intensityOf(cMargin);
+    }
+    if (vCDW) {
+      const dkey = cdMap[geoid];
+      const ds = dkey && cdStats[dkey];
+      const dSorted = ds ? fold(campMode && ds.cc ? ds.cc : ds.c) : cSorted;
+      const dValid = ds ? ds.valid : tr.cv;
+      if (dSorted.length && dSorted[0][1] > 0) {
+        const dMargin = dValid > 0 ? (dSorted[0][1] - (dSorted[1]?.[1] || 0)) / dValid : 0;
+        vCDW[i] = catIdx.has(dSorted[0][0]) ? catIdx.get(dSorted[0][0]) : otherIdx;
+        iCDW[i] = intensityOf(dMargin);
+      }
     }
     if (vSB && mSorted.length && cSorted.length) {
       const mw = mSorted[0][0], cw = cSorted[0][0];
@@ -206,7 +230,8 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     lMayorWin.ramp = ramp;
     lMayorWin.domain = [0, cats.length - 1];
     lMayorWin.values = vMW;
-    lMayorWin.note = `依各鄉鎮市區之縣市長候選人得票數彙總（目前：${modeLabel}）。`;
+    lMayorWin.intensity = iMW;
+    lMayorWin.note = `色相＝最高票政黨、深淺＝領先差距強度（淺＝激戰、深＝鐵票，目前：${modeLabel}）。`;
   }
   if (lMayorMargin) lMayorMargin.values = vMM;
   if (lCouncilWin) {
@@ -214,7 +239,16 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     lCouncilWin.ramp = ramp;
     lCouncilWin.domain = [0, cats.length - 1];
     lCouncilWin.values = vCW;
-    lCouncilWin.note = `彙整各鄉鎮市區所有投開票所之議員候選人得票（含原住民選區，目前：${modeLabel}）。`;
+    lCouncilWin.intensity = iCW;
+    lCouncilWin.note = `鄉鎮議員合計最高票政黨，深淺代表領先強度（目前：${modeLabel}）。`;
+  }
+  if (lCouncilDistWin) {
+    lCouncilDistWin.categories = cats;
+    lCouncilDistWin.ramp = ramp;
+    lCouncilDistWin.domain = [0, cats.length - 1];
+    lCouncilDistWin.values = vCDW;
+    lCouncilDistWin.intensity = iCDW;
+    lCouncilDistWin.note = `按 161 個一般議員選區彙總，色相＝最高票政黨、深淺＝該選區領先強度（目前：${modeLabel}）。`;
   }
   if (lSplitBiv) lSplitBiv.values = vSB;
   if (lSplitKmt) lSplitKmt.values = vSK;

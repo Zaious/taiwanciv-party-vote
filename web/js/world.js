@@ -243,6 +243,9 @@ export function applyLens(w, lens, band = null, blend = true) {
       const v = lens.values[i];
       const tv = v == null ? null : t(v);
       let c = tv == null ? NO_DATA : rampColor(stops, tv);
+      if (tv != null && lens.intensity && lens.intensity[i] != null) {
+        c = mix([228, 224, 212], c, lens.intensity[i]);
+      }
       if (band && (tv == null || tv < band[0] || tv > band[1])) {
         c = mix(desaturate(c, 0.92), DIM_RGB, 0.66);
         dim[i] = 1;

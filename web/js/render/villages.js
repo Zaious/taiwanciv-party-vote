@@ -1,6 +1,6 @@
 // Zoom-triggered village polygon layer (data/villages.json + data/election_villages.json).
 // Loaded lazily once the user zooms past VILLAGE_MIN_RPX so initial page load pays zero cost.
-import { css, parseHex, rampColor } from "../color.js";
+import { css, mix, parseHex, rampColor } from "../color.js";
 import { esc, int } from "../format.js";
 import { lensScale } from "../world.js";
 import { partyIndex, partyChip, nominationStatus } from "../ui/election.js";
@@ -87,7 +87,12 @@ export function createVillageLayer() {
     return !!(geom && ev);
   }
 
-  function fillForVillage(v, rec, { lens, partyColor, campMode, allySet, campMayorMap, stops, scaleFn }) {
+  function shadeByMargin(hexColor, margin) {
+    const k = 0.36 + 0.64 * Math.min(1, Math.max(0, margin / 0.35));
+    return css(mix([228, 224, 212], parseHex(hexColor), k));
+  }
+
+  function fillForVillage(v, rec, { lens, partyColor, campMode, allySet, campMayorMap, stops, scaleFn, rawElection }) {
     if (!lens || !rec) return NO_DATA_FILL;
     const id = lens.id;
     if (id === "mayor_winner" || id === "mayor_margin") {
@@ -95,13 +100,12 @@ export function createVillageLayer() {
       if (!m || !m.valid) return NO_DATA_FILL;
       const sorted = foldCounts(m.by_party, { county: v.c, isMayor: true, campMode, allySet, campMayorMap });
       if (!sorted.length || sorted[0][1] <= 0) return NO_DATA_FILL;
+      const margin = (sorted[0][1] - (sorted[1]?.[1] || 0)) / m.valid;
       if (id === "mayor_winner") {
         const pid = sorted[0][0];
-        if (pid === "ally") return ALLY_COLOR;
-        if (pid === "disputed") return DISPUTED_COLOR;
-        return partyColor.get(pid) || "#8b78b8";
+        const baseHex = pid === "ally" ? ALLY_COLOR : pid === "disputed" ? DISPUTED_COLOR : (partyColor.get(pid) || "#8b78b8");
+        return shadeByMargin(baseHex, margin);
       }
-      const margin = (sorted[0][1] - (sorted[1]?.[1] || 0)) / m.valid;
       return css(rampColor(stops, scaleFn(margin)));
     }
     if (id === "mayor_turnout") {
@@ -114,9 +118,23 @@ export function createVillageLayer() {
       if (!c || !c.valid) return NO_DATA_FILL;
       const sorted = foldCounts(c.by_party, { county: v.c, isMayor: false, campMode, allySet, campMayorMap });
       if (!sorted.length || sorted[0][1] <= 0) return NO_DATA_FILL;
+      const margin = (sorted[0][1] - (sorted[1]?.[1] || 0)) / c.valid;
       const pid = sorted[0][0];
-      if (pid === "ally") return ALLY_COLOR;
-      return partyColor.get(pid) || "#8b78b8";
+      const baseHex = pid === "ally" ? ALLY_COLOR : (partyColor.get(pid) || "#8b78b8");
+      return shadeByMargin(baseHex, margin);
+    }
+    if (id === "council_dist_winner") {
+      const dkey = rawElection?.council_districts?.[`${v.c}${v.d}`];
+      const ds = dkey && rawElection?.council_district_stats?.[dkey];
+      const src = ds ? (campMode && ds.cc ? ds.cc : ds.c) : rec.c?.by_party;
+      const valid = ds ? ds.valid : (rec.c?.valid || 0);
+      if (!src || !valid) return NO_DATA_FILL;
+      const sorted = foldCounts(src, { county: v.c, isMayor: false, campMode, allySet, campMayorMap });
+      if (!sorted.length || sorted[0][1] <= 0) return NO_DATA_FILL;
+      const margin = (sorted[0][1] - (sorted[1]?.[1] || 0)) / valid;
+      const pid = sorted[0][0];
+      const baseHex = pid === "ally" ? ALLY_COLOR : (partyColor.get(pid) || "#8b78b8");
+      return shadeByMargin(baseHex, margin);
     }
     if (id === "council_turnout") {
       const c = rec.c;
@@ -181,7 +199,7 @@ export function createVillageLayer() {
       if (lens) {
         ctx.globalAlpha = fillAlpha;
         ctx.fillStyle = fillForVillage(v, evMap[v.id], {
-          lens, partyColor, campMode, allySet, campMayorMap, stops, scaleFn,
+          lens, partyColor, campMode, allySet, campMayorMap, stops, scaleFn, rawElection,
         });
         ctx.fill(path, "evenodd");
       }

@@ -160,9 +160,10 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
             "turnout": _ratio(tot["ballots"], tot["electorate"]),
         }
 
-    # General council constituency (T1) sub-borders and nomination counts by township
+    # General council constituency (T1) sub-borders, nomination counts, and per-district party totals
     town_t1: dict[str, list[str]] = defaultdict(list)
     town_nom: dict[str, dict] = defaultdict(lambda: {"seats": 0, "n": Counter()})
+    dist_stats_out: dict[str, dict] = {}
     for county in sorted(cec["councils"]):
         co = cec["councils"][county]
         by_party_seats: Counter[str] = Counter()
@@ -175,6 +176,8 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
         has_camp_diff = False
         for y, dist in co["districts"].items():
             is_gen = dist.get("kind") == "general"
+            d_by_p: Counter[str] = Counter()
+            d_by_c: Counter[str] = Counter()
             if is_gen:
                 for d_code in dist.get("towns") or []:
                     geoid = f"{county}{d_code}"
@@ -188,6 +191,8 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
                 pid = _party_id(c["party"], extra_parties)
                 cpid = _camp_party_for(c["id"], pid, camp_by_id)
                 if is_gen:
+                    d_by_p[pid] += c["votes"] or 0
+                    d_by_c[cpid] += c["votes"] or 0
                     for d_code in dist.get("towns") or []:
                         town_nom[f"{county}{d_code}"]["n"][pid] += 1
                 if cpid != pid:
@@ -199,6 +204,17 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
                     by_party_seats[pid] += 1
                     by_camp_seats[cpid] += 1
                     summary_council[pid] += 1
+            if is_gen:
+                dkey = f"{county}-{y}"
+                drec: dict = {
+                    "name": dist.get("name"),
+                    "seats": dist.get("seats"),
+                    "valid": dtot["valid"] or 0,
+                    "c": dict(d_by_p),
+                }
+                if d_by_c != d_by_p:
+                    drec["cc"] = dict(d_by_c)
+                dist_stats_out[dkey] = drec
         by_party = {
             pid: {
                 "seats": by_party_seats[pid],
@@ -296,6 +312,7 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
         "mayors": mayors_out,
         "councils": councils_out,
         "council_districts": council_districts_map,
+        "council_district_stats": dist_stats_out,
         "council_nomination": council_nomination_map,
         "townships": townships_out,
         "consensus": {
@@ -313,7 +330,7 @@ def _build_county_election(cec_payload: dict, ris: dict) -> tuple[dict, dict[str
     return election_doc, extra_parties, camp_by_id
 
 
-def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[str, dict]) -> dict:
+def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[str, dict], election_doc: dict) -> dict:
     cec = cec_payload["data"]
     # Aggregate mayor & council votes by 8-digit township geoid (c + d)
     m_town: dict[str, dict] = defaultdict(lambda: {"by_party": Counter(), "valid": 0, "ballots": 0, "electorate": 0})
@@ -405,10 +422,14 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
             return 3 if cw == "dpp" else 2
         return 4
 
+    cd_map = election_doc.get("council_districts") or {}
+    cd_stats = election_doc.get("council_district_stats") or {}
+
     v_m_win: list[int | None] = [None] * n
     v_m_margin: list[float | None] = [None] * n
     v_m_turn: list[float | None] = [None] * n
     v_c_win: list[int | None] = [None] * n
+    v_cd_win: list[int | None] = [None] * n
     v_c_turn: list[float | None] = [None] * n
     v_sp_kmt: list[float | None] = [None] * n
     v_sp_dpp: list[float | None] = [None] * n
@@ -430,6 +451,11 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
         if cr:
             v_c_win[i] = _winner_cat(cr["by_party"])
             v_c_turn[i] = _ratio(cr["ballots"], cr["electorate"])
+        dkey = cd_map.get(g)
+        if dkey and dkey in cd_stats:
+            v_cd_win[i] = _winner_cat(Counter(cd_stats[dkey]["c"]))
+        elif cr:
+            v_cd_win[i] = _winner_cat(cr["by_party"])
         v_sp_kmt[i] = _split_pp(mr, cr, "kmt")
         v_sp_dpp[i] = _split_pp(mr, cr, "dpp")
         v_sp_biv[i] = _bivar(mr, cr)
@@ -504,11 +530,29 @@ def _build_township_lenses(world: dict, cec_payload: dict, extra_parties: dict[s
                 "domain": [0, len(categories) - 1],
                 "ramp": cat_ramp,
                 "categories": categories,
-                "note": "彙整各鄉鎮市區所有投開票所之議員候選人得票（含原住民選區），依推薦政黨加總後取最高票政黨。",
+                "note": "彙整各鄉鎮市區所有投開票所之議員候選人得票（含原住民選區），深淺代表領先強度。",
                 "higher_is": "neutral",
                 "source": "cec_2026",
-                "description": "各鄉鎮市區 2026 縣市議員選舉各政黨合計最高票政黨。",
+                "description": "各鄉鎮市區 2026 縣市議員選舉各政黨合計最高票政黨（深淺代表領先差距）。",
                 "values": v_c_win,
+            },
+            {
+                "id": "council_dist_winner",
+                "group": "council",
+                "name": "議員選區版圖（按選區強度）",
+                "icon": "l-council",
+                "emoji": "🏛️",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(categories) - 1],
+                "ramp": cat_ramp,
+                "categories": categories,
+                "note": "以 161 個一般議員選區（T1）為單元彙總各政黨得票，色相＝最高票政黨、深淺＝該選區領先強度（淺＝激戰、深＝鐵票區）。",
+                "higher_is": "neutral",
+                "source": "cec_2026",
+                "description": "按 2026 一般議員選區彙總之最高票政黨與領先強度。",
+                "values": v_cd_win,
             },
             {
                 "id": "council_turnout",
@@ -714,7 +758,7 @@ def build() -> None:
     ris = load_interim("ris_population")
 
     election_doc, extra_parties, _ = _build_county_election(cec_payload, ris)
-    lenses_doc = _build_township_lenses(world, cec_payload, extra_parties)
+    lenses_doc = _build_township_lenses(world, cec_payload, extra_parties, election_doc)
     villages_doc = _build_village_election(cec_payload, extra_parties)
 
     write_web("election.json", election_doc)

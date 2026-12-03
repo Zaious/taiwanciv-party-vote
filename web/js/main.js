@@ -173,7 +173,7 @@ async function main() {
     cache.vp = vp;
     cache.key = cacheKey();
     if (state.compare && rightCanvas) {
-      const rightLens = lensById.get("council_winner") || null;
+      const rightLens = lensById.get("council_dist_winner") || lensById.get("council_winner") || null;
       if (rightCache.cv.width !== W || rightCache.cv.height !== H) {
         rightCache.cv.width = W;
         rightCache.cv.height = H;
@@ -1545,6 +1545,7 @@ async function main() {
   });
   renderTopbar(nation);
   syncElectionStrip();
+  applyElectionToLenses(lensFile, rawElection, w, { campMode: state.campMode, alliance: state.alliance });
   resize();
   const initialLens = lensById.get("mayor_winner") || null;
   setLens(initialLens);
