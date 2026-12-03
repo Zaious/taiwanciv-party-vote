@@ -22,13 +22,10 @@ const vintage = (d, ...parts) => {
 };
 
 // `file`: the data file the switch needs. `title(data)` describes the layer from that file.
+// taiwanciv-party-vote: roads and rail are omitted to keep the election map uncluttered; ports & airports stay on by default.
 const TOGGLES = [
-  { id: "roads", file: "infrastructure", label: "公路", icon: "t-road", def: true, layers: ["roads"],
-    title: (d) => `${names(d?.road_classes, "高速公路與主要公路")}，地圖示意${vintage(d, "roads")}` },
-  { id: "rail", file: "infrastructure", label: "鐵路", icon: "t-rail", def: true, layers: ["rail"],
-    title: (d) => `${names(d?.rail_tiers, "鐵路幹線與支線")}，地圖示意${vintage(d, "rail")}` },
   { id: "hubs", file: "infrastructure", label: "港口與機場", icon: "d-harbor", def: true, layers: ["hubs"],
-    title: (d) => `主要港口與機場${vintage(d, "ports", "airports")}` },
+    title: (d) => `主要港口與機場（地標建築）${vintage(d, "ports", "airports")}` },
   { id: "military", file: "military", request: false, label: "軍事設施", icon: "m-army", def: true, layers: ["forts", "restricted", "plates"],
     title: () => "軍事設施與管制區" },
   { id: "wonders", file: "wonders", label: "奇觀", icon: "w-landmark", def: true, layers: ["wonders", "protected", "plates"],

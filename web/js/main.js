@@ -1,9 +1,12 @@
 import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, stateIndex } from "./world.js";
+import { prepareWorld, applyLens, updateStateElectionColors, stateIndex } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
-import { renderElectionStrip, openElectionReport } from "./ui/election.js";
+import {
+  renderElectionStrip, openElectionReport, openConsensusModal,
+  resolveElection, applyElectionToLenses,
+} from "./ui/election.js";
 import { showCellTooltip, showCityTooltip, showHtmlTooltip, hideTooltip } from "./ui/tooltip.js";
 import { initLensDock, formatLensValue, lensValueAt } from "./ui/lenses.js";
 import { openCityPanel, closeCityPanel } from "./ui/cityPanel.js";
@@ -56,19 +59,21 @@ const SELECT_ANIM_MS = 33; // ~30 fps while a state's border highlight animates
 const isMobile = () => matchMedia("(max-width: 700px)").matches;
 
 async function main() {
-  const [world, cities, nation, lenses, sources, resources, statesData, election] = await Promise.all([
+  const [world, cities, nation, lenses, sources, resources, statesData, rawElection] = await Promise.all([
     loadJSON("world"), loadJSON("cities"), loadJSON("nation"),
     loadJSON("lenses", true), loadJSON("sources", true), Promise.resolve(null), loadJSON("states", true),
     loadJSON("election", true),
   ]);
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
+  const states = Array.isArray(statesData) ? statesData : null;
+  let election = resolveElection(rawElection, { campMode: false, alliance: [], states });
   const w = prepareWorld(world, cities, { resources, election });
   const state = {
-    cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
+    cities, lens: null, band: null, lensBlend: true, campMode: false, alliance: [],
+    hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
   };
-  const states = Array.isArray(statesData) ? statesData : null;
   const lensById = new Map(lensFile.lenses.map((l) => [l.id, l]));
   const cityById = new Map(cities.map((c) => [c.id, c]));
   const overlays = []; // app.registerOverlay(), sorted by z
@@ -124,7 +129,8 @@ async function main() {
     return `${l.id}:${vis}:${sig}`;
   }).join(";");
   const cacheKey = () =>
-    `${state.lens?.id ?? "terrain"}|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
+    `${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
+    `|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
 
   // lead: [-1|0|1, -1|0|1], the direction a pan ran off the cache; the new cache reaches further that way (and less
@@ -146,7 +152,7 @@ async function main() {
     }
     const hitsOut = {};
     drawStatic(cctx, vp, w, {
-      lens: state.lens, showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits: hitsOut,
+      lens: state.lens, lensBlend: state.lensBlend, showResources: state.showResources, resourceFilter: state.resourceFilter, selectedCity: state.selectedCity, hits: hitsOut,
       layers: staticLayers, app,
     });
     cache.hits = { resources: hitsOut.resources || [] };
@@ -510,12 +516,35 @@ async function main() {
     requestAnimationFrame(() => { minimapQueued = false; minimap.rebuild(); });
   };
 
+  const blendBtn = document.getElementById("btn-blend");
+  function syncBlendBtn() {
+    if (!blendBtn) return;
+    blendBtn.classList.toggle("active", state.lensBlend);
+    blendBtn.setAttribute("aria-pressed", String(state.lensBlend));
+    blendBtn.hidden = !state.lens;
+  }
+
+  function setLensBlend(on) {
+    const next = !!on;
+    if (next === state.lensBlend) return;
+    state.lensBlend = next;
+    syncBlendBtn();
+    if (state.lens) {
+      applyLens(w, state.lens, state.band, state.lensBlend);
+      rebuildMinimap();
+      requestDraw();
+    }
+    url.schedule();
+  }
+  if (blendBtn) blendBtn.onclick = () => setLensBlend(!state.lensBlend);
+
   function setLens(lens) {
     const changed = lens !== state.lens;
     state.lens = lens;
     state.band = null;
-    applyLens(w, lens, null);
+    applyLens(w, lens, null, state.lensBlend);
     dock.render(lens, null);
+    syncBlendBtn();
     rebuildMinimap();
     describeCanvas();
     requestDraw();
@@ -526,9 +555,50 @@ async function main() {
   function setBand(band) {
     if (!state.lens) return;
     state.band = band;
-    applyLens(w, state.lens, band);
+    applyLens(w, state.lens, band, state.lensBlend);
     rebuildMinimap();
     requestDraw(); // the cache key includes the band, so the static layer re-renders
+  }
+
+  function openReportDialog() {
+    openElectionReport(election, rawElection, w, {
+      campMode: state.campMode,
+      alliance: state.alliance,
+      onChangeMode: (cm) => setElectionView({ campMode: cm }),
+      onChangeAlliance: (al) => setElectionView({ alliance: al }),
+      onOpenConsensus: () => openConsensusModal(rawElection),
+      onCounty: (i) => selectState(i, { fly: true }),
+    });
+  }
+
+  function syncElectionStrip() {
+    renderElectionStrip(election, {
+      campMode: state.campMode,
+      onOpenReport: openReportDialog,
+      onToggleCamp: () => setElectionView({ campMode: !state.campMode }),
+      onOpenConsensus: () => openConsensusModal(rawElection),
+    });
+  }
+
+  function setElectionView({ campMode = state.campMode, alliance = state.alliance } = {}) {
+    const nextCamp = !!campMode;
+    const nextAlly = Array.isArray(alliance) ? alliance.filter(Boolean) : [];
+    const same = nextCamp === state.campMode && nextAlly.join(",") === state.alliance.join(",");
+    state.campMode = nextCamp;
+    state.alliance = nextAlly;
+    election = resolveElection(rawElection, { campMode: nextCamp, alliance: nextAlly, states });
+    updateStateElectionColors(w, election);
+    applyElectionToLenses(lensFile, rawElection, w, { campMode: nextCamp, alliance: nextAlly });
+    applyLens(w, state.lens, state.band, state.lensBlend);
+    dock.render(state.lens, state.band);
+    syncElectionStrip();
+    const repEl = document.getElementById("election-report");
+    if (repEl && !repEl.hidden) openReportDialog();
+    if (state.selectedCity) openCityPanel(panelEl, state.selectedCity, panelContext());
+    else if (state.selectedState != null) openStatePanel(panelEl, state.selectedState, panelContext());
+    rebuildMinimap();
+    requestDraw();
+    if (!same) url.schedule();
   }
 
   // --- selection -------------------------------------------------------------------------------------------------
@@ -626,8 +696,10 @@ async function main() {
         : state.selectedState != null ? {
           state: stateHashRef && stateHashRef.idx === state.selectedState ? stateHashRef.raw : w.raw.states[state.selectedState]?.fips,
         } : {};
+      const defaultLens = lensById.get("mayor_winner") || null;
+      const lensParam = state.lens === defaultLens ? null : (state.lens?.id || "terrain");
       return {
-        lens: state.lens?.id || null,
+        lens: lensParam,
         ...sel,
         // at = [x km, y km, log2(scale / home-fit scale)]; during a flight, where it will land.
         at: userMoved ? (cam.flight ? [cam.flight.x1, cam.flight.y1, Math.log2(cam.flight.s1 / fitScale())]
@@ -635,7 +707,8 @@ async function main() {
       };
     },
     apply(p, { initial }) {
-      const lens = p.lens ? lensById.get(p.lens) || null : null;
+      const defaultLens = lensById.get("mayor_winner") || null;
+      const lens = p.lens === "terrain" ? null : p.lens ? (lensById.get(p.lens) || defaultLens) : defaultLens;
       if (lens !== state.lens || state.band) setLens(lens);
       if (lens) dock.remember(lens.id);
       const city = p.city ? cities.find((c) => c.id === p.city) : null;
@@ -1298,11 +1371,23 @@ async function main() {
   window.__app = app;
 
   // --- go --------------------------------------------------------------------------------------------------------
+  url.register("solid", {
+    get: () => (state.lensBlend ? null : "1"),
+    set: (v) => setLensBlend(v !== "1"),
+  });
+  url.register("mode", {
+    get: () => (state.campMode ? "camp" : null),
+    set: (v) => setElectionView({ campMode: v === "camp" }),
+  });
+  url.register("ally", {
+    get: () => (state.alliance.length >= 2 ? state.alliance.join(",") : null),
+    set: (v) => setElectionView({ alliance: v ? v.split(",").filter(Boolean) : [] }),
+  });
   renderTopbar(nation);
-  renderElectionStrip(election, () => openElectionReport(election, w, { onCounty: (i) => selectState(i, { fly: true }) }));
+  syncElectionStrip();
   resize();
-  setLens(null);
-  dock.render(null, null);
+  const initialLens = lensById.get("mayor_winner") || null;
+  setLens(initialLens);
   url.applyCurrent(true); // after the home fit, so "at" zoom is relative to it
   document.getElementById("loading").remove();
   // Small optional map-layer files load once the first frame is on screen (extensions can await app.loadData).

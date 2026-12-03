@@ -184,10 +184,10 @@ export function drawStatic(ctx, vp, w, opts) {
     ctx.stroke();
   }
 
-  // 4. Biome + relief glyphs (terrain view only, readable sizes only).
+  // 4. Biome + relief glyphs (terrain view, or softly visible when semi-transparent terrain overlay is on).
   lap("grid");
   upTo(Z.GLYPHS);
-  if (!opts.lens && Rpx > GLYPHS_MIN_RPX) drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod });
+  if ((!opts.lens || opts.lensBlend) && Rpx > GLYPHS_MIN_RPX) drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod });
   lap("glyphs");
 
   // 5. Rivers and borders, clipped to the world rectangle.
@@ -321,7 +321,7 @@ function drawEdgeFog(ctx, vp, W, H) {
 
 
 function drawBorders(ctx, w, s, Rpx, lens) {
-  // Inner colour band per state (Civ-style), then the edge lines.
+  // Inner colour band per state (Civ-style), then council constituency sub-borders and strong county borders.
   for (const [st, segs] of w.bands) {
     ctx.beginPath();
     for (let k = 0; k < segs.length; k += 8) {
@@ -331,13 +331,24 @@ function drawBorders(ctx, w, s, Rpx, lens) {
       ctx.lineTo(segs[k + 4], segs[k + 5]);
       ctx.closePath();
     }
-    ctx.fillStyle = css(w.stateColor[st], lens ? 0.45 : 0.62);
+    ctx.fillStyle = css(w.stateColor[st], lens ? 0.52 : 0.68);
     ctx.fill();
+  }
+  // General (T1) council constituency sub-borders inside counties (subtle dashed secondary lines).
+  if (w.councilLines?.length) {
+    ctx.save();
+    ctx.setLineDash([4 / s, 3 / s]);
+    strokeSegs(ctx, w.councilLines, "rgba(18,14,10,.45)", Math.max(0.85, Math.min(1.6, Rpx * 0.06)) / s);
+    strokeSegs(ctx, w.councilLines, "rgba(255,244,218,.42)", Math.max(0.55, Math.min(1.1, Rpx * 0.04)) / s);
+    ctx.restore();
   }
   // The smoothed shore (render/art/water.js drawShore) draws the waterline; a stroke along the hex edges here would
   // bring the hex staircase back, so it is only drawn when hexes are too small for the shore pass's lobes.
   if (Rpx < 4) strokeSegs(ctx, w.coastLines, "rgba(240,226,180,.5)", 1.1 / s);
-  strokeSegs(ctx, w.stateLines, "rgba(15,10,5,.55)", Math.max(0.8, Math.min(2, Rpx * 0.08)) / s);
+  // Stronger county borders: dark casing + crisp warm inner line so county divisions always read clearly.
+  const stateW = Math.max(1.6, Math.min(3.4, Rpx * 0.14)) / s;
+  strokeSegs(ctx, w.stateLines, "rgba(10,8,5,.82)", stateW);
+  strokeSegs(ctx, w.stateLines, "rgba(255,242,205,.55)", stateW * 0.42);
   strokeSegs(ctx, w.nationLines, "rgba(255,232,160,.85)", Math.max(1.2, Math.min(3, Rpx * 0.12)) / s);
 }
 

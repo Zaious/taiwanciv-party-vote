@@ -1,11 +1,14 @@
-// 2026 local elections (data/election.json, docs/DATA_CONTRACTS.md "election.json"): the party strip in the top
-// bar, the mayor and council sections of the county / city panels, and the national election report.
-//
-// Every number here is the CEC's own count (中央選舉委員會 115 年地方公職人員選舉), aggregated by the pipeline
-// (pipeline/sources/cec_2026.py). Nothing is estimated: a county without a result shows "無資料".
+// 2026 local elections (data/election.json, docs/METHODOLOGY.md):
+// - Layer 1 (嚴格版): official CEC registered party only
+// - Layer 2 (陣營版): applies consensus/camps_2026.yaml (status="共識" -> camp; status="爭議" -> disputed)
+// - User alliance (自組聯盟): client-side only, stored in URL hash (#ally=...), never written to data files.
 import { esc, int } from "../format.js";
 
 const pct = (v, d = 1) => (v == null ? "–" : `${(v * 100).toFixed(d)}%`);
+
+const DISPUTED_PARTY = { id: "disputed", name: "陣營爭議", short: "爭議", color: "#d97706" };
+const ALLY_COLOR = "#3898e8";
+const ALLY_CANDIDATE_IDS = ["kmt", "dpp", "tpp", "ind", "npp"];
 
 export function partyIndex(election) {
   const m = new Map();
@@ -17,6 +20,174 @@ const partyOf = (idx, id) => idx.get(id) || { id, name: id || "無黨籍", short
 
 export function partyChip(p, extra = "") {
   return `<span class="party-chip" style="--pc:${esc(p.color)}"><i></i>${esc(p.short || p.name)}${extra}</span>`;
+}
+
+/** Map a candidate's party id under {campMode, allianceSet}. */
+function mapPartyId(strictId, campId, campStatus, campMode, allySet) {
+  let pid = strictId;
+  if (campMode && campStatus === "共識" && campId) pid = campId;
+  else if (campMode && campStatus === "爭議") pid = "disputed";
+  if (allySet.size >= 2 && allySet.has(pid)) return "ally";
+  return pid;
+}
+
+/** Build the active client-side election view from raw election.json + {campMode, alliance, states}. */
+export function resolveElection(raw, { campMode = false, alliance = [], states = null } = {}) {
+  if (!raw) return null;
+  const baseIdx = partyIndex(raw);
+  const allyList = [...new Set((alliance || []).filter((id) => baseIdx.has(id)))];
+  const allySet = allyList.length >= 2 ? new Set(allyList) : new Set();
+
+  const parties = [...(raw.parties || []), DISPUTED_PARTY];
+  if (allySet.size >= 2) {
+    const shorts = allyList.map((id) => partyOf(baseIdx, id).short);
+    const names = allyList.map((id) => partyOf(baseIdx, id).name);
+    parties.unshift({ id: "ally", name: names.join("＋"), short: shorts.join("＋"), color: ALLY_COLOR });
+  }
+
+  const popByFips = new Map((states || []).map((s) => [s.fips, s.population || 0]));
+  const mayors = {};
+  const summaryMayors = {};
+  const summaryPop = {};
+
+  for (const [fips, rec] of Object.entries(raw.mayors || {})) {
+    const cands = rec.candidates.map((c) => ({
+      ...c,
+      strict_party: c.party,
+      party: mapPartyId(c.party, c.camp, c.camp_status, campMode, allySet),
+    }));
+    const win = cands.find((c) => c.elected);
+    if (win) {
+      summaryMayors[win.party] = (summaryMayors[win.party] || 0) + 1;
+      const pop = popByFips.get(fips);
+      if (pop) summaryPop[win.party] = (summaryPop[win.party] || 0) + Math.round(pop);
+    }
+    mayors[fips] = { ...rec, candidates: cands };
+  }
+
+  const councils = {};
+  const summaryCouncil = {};
+  for (const [fips, rec] of Object.entries(raw.councils || {})) {
+    const src = campMode && rec.by_camp ? rec.by_camp : rec.by_party;
+    const merged = {};
+    for (const [pid, v] of Object.entries(src || {})) {
+      const mpid = allySet.size >= 2 && allySet.has(pid) ? "ally" : pid;
+      if (!merged[mpid]) merged[mpid] = { seats: 0, votes: 0, share: 0 };
+      merged[mpid].seats += v.seats || 0;
+      merged[mpid].votes += v.votes || 0;
+    }
+    const valid = rec.valid || 0;
+    for (const [pid, v] of Object.entries(merged)) {
+      v.share = valid > 0 ? v.votes / valid : null;
+      if (v.seats > 0) summaryCouncil[pid] = (summaryCouncil[pid] || 0) + v.seats;
+    }
+    councils[fips] = { ...rec, by_party: merged };
+  }
+
+  return {
+    ...raw,
+    parties,
+    mayors,
+    councils,
+    summary: {
+      mayors: summaryMayors,
+      council_seats: summaryCouncil,
+      population_governed: Object.keys(summaryPop).length ? summaryPop : raw.summary?.population_governed || {},
+    },
+    _mode: { campMode, alliance: allyList },
+  };
+}
+
+/** Dynamically update township election lenses (mayor_winner, mayor_margin, council_winner) for camp/alliance. */
+export function applyElectionToLenses(lensFile, rawElection, w, { campMode = false, alliance = [] } = {}) {
+  if (!lensFile?.lenses || !rawElection?.townships) return;
+  const baseIdx = partyIndex(rawElection);
+  const allyList = [...new Set((alliance || []).filter((id) => baseIdx.has(id)))];
+  const allySet = allyList.length >= 2 ? new Set(allyList) : new Set();
+
+  const cats = [
+    ...(allySet.size >= 2 ? [{
+      id: "ally",
+      name: allyList.map((id) => partyOf(baseIdx, id).short).join("＋"),
+      color: ALLY_COLOR,
+    }] : []),
+    ...["kmt", "dpp", "tpp", "ind"].filter((id) => !allySet.has(id)).map((id) => {
+      const p = partyOf(baseIdx, id);
+      return { id: p.id, name: p.short, color: p.color };
+    }),
+    ...(campMode ? [DISPUTED_PARTY] : []),
+    { id: "other", name: "其他政黨", color: "#8b78b8" },
+  ];
+  const catIdx = new Map(cats.map((c, i) => [c.id, i]));
+  const ramp = cats.map((c) => c.color);
+  const otherIdx = catIdx.get("other");
+
+  const fold = (counts) => {
+    const out = new Map();
+    for (const [pid, v] of Object.entries(counts || {})) {
+      const k = allySet.size >= 2 && allySet.has(pid) ? "ally" : pid;
+      out.set(k, (out.get(k) || 0) + v);
+    }
+    return [...out.entries()].sort((a, b) => b[1] - a[1]);
+  };
+
+  const { owner, county: cellCounty, counties } = w.raw;
+  const n = owner.length;
+  const towns = rawElection.townships;
+  const lMayorWin = lensFile.lenses.find((l) => l.id === "mayor_winner");
+  const lMayorMargin = lensFile.lenses.find((l) => l.id === "mayor_margin");
+  const lCouncilWin = lensFile.lenses.find((l) => l.id === "council_winner");
+
+  const modeLabel = [
+    campMode ? "陣營版" : "嚴格版",
+    allySet.size >= 2 ? `聯盟：${allyList.map((id) => partyOf(baseIdx, id).short).join("＋")}` : null,
+  ].filter(Boolean).join(" · ");
+
+  const vMW = lMayorWin ? new Array(n).fill(null) : null;
+  const vMM = lMayorMargin ? new Array(n).fill(null) : null;
+  const vCW = lCouncilWin ? new Array(n).fill(null) : null;
+
+  for (let i = 0; i < n; i++) {
+    if (owner[i] < 0) continue;
+    const ci = cellCounty[i];
+    if (ci < 0 || !counties[ci]) continue;
+    const tr = towns[counties[ci].geoid];
+    if (!tr) continue;
+    if (vMW || vMM) {
+      const mSorted = fold(campMode && tr.mc ? tr.mc : tr.m);
+      if (mSorted.length && mSorted[0][1] > 0) {
+        if (vMW) vMW[i] = catIdx.has(mSorted[0][0]) ? catIdx.get(mSorted[0][0]) : otherIdx;
+        if (vMM && tr.mv > 0) {
+          const second = mSorted[1]?.[1] || 0;
+          vMM[i] = Math.round(((mSorted[0][1] - second) / tr.mv) * 10000) / 10000;
+        }
+      }
+    }
+    if (vCW) {
+      const cSorted = fold(campMode && tr.cc ? tr.cc : tr.c);
+      if (cSorted.length && cSorted[0][1] > 0) {
+        vCW[i] = catIdx.has(cSorted[0][0]) ? catIdx.get(cSorted[0][0]) : otherIdx;
+      }
+    }
+  }
+
+  if (lMayorWin) {
+    lMayorWin.categories = cats;
+    lMayorWin.ramp = ramp;
+    lMayorWin.domain = [0, cats.length - 1];
+    lMayorWin.values = vMW;
+    lMayorWin.note = `依各鄉鎮市區之縣市長候選人得票數彙總（目前：${modeLabel}）。`;
+  }
+  if (lMayorMargin) {
+    lMayorMargin.values = vMM;
+  }
+  if (lCouncilWin) {
+    lCouncilWin.categories = cats;
+    lCouncilWin.ramp = ramp;
+    lCouncilWin.domain = [0, cats.length - 1];
+    lCouncilWin.values = vCW;
+    lCouncilWin.note = `彙整各鄉鎮市區所有投開票所之議員候選人得票（含原住民選區，目前：${modeLabel}）。`;
+  }
 }
 
 /** A stacked horizontal bar of {party: n}, largest first; `title` per segment. */
@@ -38,10 +209,13 @@ export function mayorHtml(election, code) {
   const idx = partyIndex(election);
   const cands = [...rec.candidates].sort((a, b) => b.votes - a.votes);
   const top = cands[0]?.votes || 1;
+  const campMode = !!election._mode?.campMode;
   const rows = cands.map((c) => {
     const p = partyOf(idx, c.party);
+    const campNote = campMode && c.camp_status === "共識" && c.strict_party && c.strict_party !== c.party
+      ? `<span class="camp-tag" title="中選會登記：${esc(partyOf(idx, c.strict_party).name)}；依陣營共識本歸屬">共識</span>` : "";
     return `<div class="cand${c.elected ? " won" : ""}">
-      <div class="cand-head"><span class="cand-name">${c.elected ? "✔ " : ""}${esc(c.name)}</span>${partyChip(p)}<span class="cand-pct">${pct(c.share)}</span></div>
+      <div class="cand-head"><span class="cand-name">${c.elected ? "✔ " : ""}${esc(c.name)}</span>${partyChip(p)}${campNote}<span class="cand-pct">${pct(c.share)}</span></div>
       <div class="cand-bar"><span style="width:${(100 * c.votes / top).toFixed(1)}%;background:${esc(p.color)}"></span></div>
       <div class="cand-votes muted">${int(c.votes)} 票</div></div>`;
   }).join("");
@@ -75,42 +249,63 @@ export function councilHtml(election, code) {
 /** Panel sections for a county (statePanel / cityPanel). */
 export function electionSections(election, code) {
   if (!election || !code) return [];
+  const tag = election._mode?.campMode ? "（陣營版）" : "（嚴格版）";
   return [
-    { title: "2026 縣市長選舉", html: mayorHtml(election, code) },
-    { title: "2026 縣市議員選舉", html: councilHtml(election, code) },
+    { title: `2026 縣市長選舉${tag}`, html: mayorHtml(election, code) },
+    { title: `2026 縣市議員選舉${tag}`, html: councilHtml(election, code) },
   ];
 }
 
 // --- top bar -----------------------------------------------------------------------------------------------------
 
-export function renderElectionStrip(election, onOpen) {
+export function renderElectionStrip(election, { campMode = false, onOpenReport, onToggleCamp, onOpenConsensus } = {}) {
   const host = document.getElementById("election-strip");
   if (!host || !election) return;
   const idx = partyIndex(election);
   const tally = election.summary?.mayors || {};
   const rows = Object.entries(tally).sort((a, b) => b[1] - a[1]);
-  host.innerHTML = `<button type="button" class="el-strip" aria-haspopup="dialog" aria-controls="election-report"
-    title="2026 縣市長當選席次（中選會開票結果）。點選檢視選情總覽。">
-    <span class="el-strip-label">縣市長</span>${rows.map(([id, n]) => {
-      const p = partyOf(idx, id);
-      return `<span class="el-strip-item" style="--pc:${esc(p.color)}"><i></i>${esc(p.short)} <b>${n}</b></span>`;
-    }).join("")}</button>`;
+  const nEntries = election.consensus?.entries?.length || 0;
+  host.innerHTML = `
+    <button type="button" class="el-strip" data-act="report" aria-haspopup="dialog" aria-controls="election-report"
+      title="2026 縣市長當選席次（中選會開票結果）。點選檢視選情總覽與自組聯盟。">
+      <span class="el-strip-label">縣市長</span>${rows.map(([id, n]) => {
+        const p = partyOf(idx, id);
+        return `<span class="el-strip-item" style="--pc:${esc(p.color)}"><i></i>${esc(p.short)} <b>${n}</b></span>`;
+      }).join("")}</button>
+    <button type="button" class="el-pill${campMode ? " on" : ""}" data-act="camp" aria-pressed="${campMode}"
+      title="${campMode ? "目前為陣營版（套用陣營共識本）；點擊切回嚴格版" : "目前為嚴格版（只計中選會推薦政黨）；點擊切換為陣營版"}">
+      ${campMode ? "陣營版" : "嚴格版"}</button>
+    <button type="button" class="el-pill el-consensus-btn" data-act="consensus" aria-haspopup="dialog" aria-controls="consensus-modal"
+      title="檢視陣營共識本名單、建立理由與 GitHub PR 修改方式">共識本${nEntries ? ` (${nEntries})` : ""}</button>`;
   host.hidden = false;
-  host.querySelector("button").onclick = onOpen;
+  host.querySelector('[data-act="report"]').onclick = () => onOpenReport?.();
+  host.querySelector('[data-act="camp"]').onclick = () => onToggleCamp?.();
+  host.querySelector('[data-act="consensus"]').onclick = () => onOpenConsensus?.();
 }
 
-// --- national report ---------------------------------------------------------------------------------------------
+// --- national report (with camp mode + URL alliance builder) -----------------------------------------------------
 
-export function openElectionReport(election, w, { onCounty, onClose } = {}) {
+export function openElectionReport(election, rawElection, w, {
+  campMode = false, alliance = [], onChangeMode, onChangeAlliance, onOpenConsensus, onCounty, onClose,
+} = {}) {
   const el = document.getElementById("election-report");
   if (!el || !election) return;
   const idx = partyIndex(election);
+  const rawIdx = partyIndex(rawElection || election);
+  const allySet = new Set(alliance || []);
   const counties = w.raw.states.map((s, i) => ({ ...s, i, rec: election.mayors?.[s.fips], council: election.councils?.[s.fips] }));
   const mayorTally = election.summary?.mayors || {};
   const councilTally = election.summary?.council_seats || {};
   const councilTotal = Object.values(councilTally).reduce((a, b) => a + b, 0);
   const pop = election.summary?.population_governed || {};
   const popTotal = Object.values(pop).reduce((a, b) => a + b, 0);
+
+  const allyOpts = ALLY_CANDIDATE_IDS.filter((id) => rawIdx.has(id)).map((id) => {
+    const p = partyOf(rawIdx, id);
+    const checked = allySet.has(id) ? "checked" : "";
+    return `<label class="ally-opt"><input type="checkbox" value="${esc(id)}" ${checked} />${partyChip(p)}</label>`;
+  }).join("");
+
   const rows = counties.map((c) => {
     if (!c.rec) return `<tr><td>${esc(c.name)}</td><td colspan="4" class="muted">無資料</td></tr>`;
     const cs = [...c.rec.candidates].sort((a, b) => b.votes - a.votes);
@@ -120,9 +315,26 @@ export function openElectionReport(election, w, { onCounty, onClose } = {}) {
     return `<tr data-county="${c.i}" tabindex="0"><td><b>${esc(c.name)}</b></td><td>${esc(win.name)}</td><td>${partyChip(p)}</td>
       <td class="num">${pct(win.share)}</td><td class="num">${margin == null ? "同額" : `+${margin.toFixed(1)}`}</td></tr>`;
   }).join("");
+
   el.innerHTML = `
     <div class="er-head"><h2>🗳️ 2026 地方選舉 · 政黨版圖</h2>
       <button class="icon-btn er-close" aria-label="關閉">✕</button></div>
+    <div class="er-controls">
+      <div class="er-ctrl-row">
+        <span class="er-ctrl-label">政黨口徑</span>
+        <div class="seg-group" role="group" aria-label="嚴格版與陣營版切換">
+          <button type="button" class="seg-btn${!campMode ? " active" : ""}" data-mode="strict">嚴格版（中選會推薦）</button>
+          <button type="button" class="seg-btn${campMode ? " active" : ""}" data-mode="camp">陣營版（套用共識本）</button>
+        </div>
+        <button type="button" class="link-btn er-open-cons">查看共識本 →</button>
+      </div>
+      <div class="er-ctrl-row">
+        <span class="er-ctrl-label">自組聯盟</span>
+        <div class="ally-list">${allyOpts}</div>
+        ${allySet.size >= 2 ? `<button type="button" class="link-btn er-clear-ally">清除聯盟</button>` : ""}
+      </div>
+      <p class="muted er-ctrl-hint">聯盟只存在你的畫面與網址參數（<code>#ally=…</code>），不寫回任何資料檔。勾選 2 個以上政黨即合併計算。</p>
+    </div>
     <p class="muted">${esc(election.vintage || "")}。地圖上縣市的疆界色＝當選縣市長的政黨。</p>
     <section><h3>縣市長（22 席）</h3>${seatBar(idx, mayorTally, 22)}
       ${popTotal ? `<h4>執政人口</h4>${seatBar(idx, pop, popTotal, "人")}` : ""}</section>
@@ -130,13 +342,86 @@ export function openElectionReport(election, w, { onCounty, onClose } = {}) {
     <section><h3>各縣市長當選人</h3>
       <table class="el-table er-table"><thead><tr><th>縣市</th><th>當選人</th><th>政黨</th><th>得票率</th><th>領先</th></tr></thead><tbody>${rows}</tbody></table>
     </section>
-    <p class="muted">資料：中央選舉委員會選舉資料庫／計票資訊網站（${esc((election.files || []).join("、"))}）。得票率＝候選人得票 ÷ 有效票。</p>`;
+    <p class="muted">資料：中央選舉委員會計票資訊網站（${esc((election.files || []).join("、"))}）。得票率＝候選人得票 ÷ 有效票。</p>`;
   el.hidden = false;
   const close = () => { el.hidden = true; onClose?.(); };
   el.querySelector(".er-close").onclick = close;
+  el.querySelectorAll(".seg-btn").forEach((b) => {
+    b.onclick = () => onChangeMode?.(b.dataset.mode === "camp");
+  });
+  el.querySelector(".er-open-cons").onclick = () => { close(); onOpenConsensus?.(); };
+  el.querySelectorAll(".ally-opt input").forEach((cb) => {
+    cb.onchange = () => {
+      const picked = [...el.querySelectorAll(".ally-opt input:checked")].map((x) => x.value);
+      onChangeAlliance?.(picked);
+    };
+  });
+  const clearBtn = el.querySelector(".er-clear-ally");
+  if (clearBtn) clearBtn.onclick = () => onChangeAlliance?.([]);
   el.querySelectorAll("tr[data-county]").forEach((tr) => {
     const go = () => { close(); onCounty?.(+tr.dataset.county); };
     tr.onclick = go;
     tr.onkeydown = (e) => { if (e.key === "Enter") go(); };
   });
+}
+
+// --- consensus book modal ----------------------------------------------------------------------------------------
+
+export function openConsensusModal(rawElection, { onClose } = {}) {
+  const host = document.getElementById("consensus-modal");
+  if (!host || !rawElection) return;
+  const cons = rawElection.consensus || { entries: [] };
+  const entries = cons.entries || [];
+  const idx = partyIndex(rawElection);
+
+  const cards = entries.length ? entries.map((e) => {
+    const campP = e.camp_id ? partyOf(idx, e.camp_id) : { name: e.camp || "未指定", short: e.camp || "未指定", color: "#8a8f98" };
+    const statusCls = e.status === "共識" ? "st-ok" : e.status === "爭議" ? "st-warn" : "st-pending";
+    const evList = (e.evidence || []).map((ev) =>
+      `<li><a href="${esc(ev.url)}" target="_blank" rel="noopener noreferrer">${esc(ev.note || ev.url)}</a>${ev.date ? ` <span class="muted">(${esc(ev.date)})</span>` : ""}</li>`
+    ).join("");
+    const dissentHtml = (e.dissent || []).length
+      ? `<div class="cons-sub"><b>異議紀錄：</b><ul>${e.dissent.map((d) => `<li>${esc(d.by || "")} (${esc(d.date || "")})：${esc(d.note || "")}</li>`).join("")}</ul></div>`
+      : "";
+    return `<div class="cons-card">
+      <div class="cons-card-head">
+        <b>${esc(e.name)}</b>
+        <span class="muted">${esc(e.county || "")} · ${e.office === "mayor" ? "縣市長" : "議員"} · <code>${esc(e.id)}</code></span>
+        <span class="cons-status ${statusCls}">${esc(e.status || "未審")}</span>
+      </div>
+      <div class="cons-shift">中選會推薦：<b>${esc(e.cec_party || "無黨籍")}</b> → 陣營：${partyChip(campP)}</div>
+      <p class="cons-reason">${esc(e.reason || "")}</p>
+      ${evList ? `<div class="cons-sub"><b>公開證據：</b><ul class="cons-ev">${evList}</ul></div>` : ""}
+      ${dissentHtml}
+    </div>`;
+  }).join("") : `<p class="muted">目前共識本尚無登錄條目。</p>`;
+
+  const repoUrl = cons.repo_url || "https://github.com/Zaious/taiwanciv-party-vote/blob/main/consensus/camps_2026.yaml";
+  const prUrl = cons.pr_url || "https://github.com/Zaious/taiwanciv-party-vote/pulls";
+
+  host.innerHTML = `<div class="modal-card panel cons-dialog" role="dialog" aria-modal="true" aria-labelledby="cons-title">
+    <button class="close icon-btn cons-close" aria-label="關閉陣營共識本">✕</button>
+    <h2 id="cons-title">📖 陣營共識本（<code>${esc(cons.file || "consensus/camps_2026.yaml")}</code>）</h2>
+    <section class="cons-sec">
+      <h3>為什麼要有這份名單？</h3>
+      <p>中選會登記的「推薦之政黨」是最客觀的基準，但臺灣地方選舉常有無黨籍參選人實際上隸屬特定政黨陣營（例如現任市長退黨後以無黨籍連任）。若全靠程式規則自動猜測，容易失真且不透明；若完全忽略，地圖又無法反映實際政黨版圖。</p>
+      <p>因此本專案嚴格拆成兩層：<b>第一層（嚴格版）</b>只認中選會推薦政黨；<b>第二層（陣營版）</b>只登錄「陣營與推薦政黨不同」的候選人，且陣營必須是單一政黨（不設複合類別）。陣營屬主觀判斷，正當性來自<strong>理由公開、證據可點開查證、過程可被反駁</strong>。有異議者標示為「爭議」，不併入任何政黨。</p>
+    </section>
+    <section class="cons-sec">
+      <h3>目前登錄名單（共 ${entries.length} 筆）</h3>
+      ${cards}
+    </section>
+    <section class="cons-sec">
+      <h3>怎麼新增、修改或提出異議？</h3>
+      <ol class="cons-steps">
+        <li>編輯 GitHub 上的 <a href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer"><code>consensus/camps_2026.yaml</code></a> 並發起 <a href="${esc(prUrl)}" target="_blank" rel="noopener noreferrer">Pull Request</a>。</li>
+        <li>每一筆都必須填寫：候選人 <code>id</code>（中選會識別碼）、<code>camp</code>（單一政黨名稱）、<code>reason</code>（一兩句判斷理由），以及至少一筆可公開點開的新聞或官方連結（<code>evidence</code>）。</li>
+        <li>若對現有條目有不同看法，請提 PR 把觀點與反證追加進該筆的 <code>dissent</code> 陣列（異議紀錄不會被刪除），並在討論達成共識前將狀態標為「爭議」。</li>
+      </ol>
+    </section>
+  </div>`;
+  host.hidden = false;
+  const close = () => { host.hidden = true; onClose?.(); };
+  host.querySelector(".cons-close").onclick = close;
+  host.onclick = (e) => { if (e.target === host) close(); };
 }

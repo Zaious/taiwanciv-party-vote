@@ -60,21 +60,22 @@ export function prepareWorld(world, cities, extras = {}) {
   }
   // taiwanciv-party-vote: a county takes the colour of its mayor-elect's party (data/election.json, ui/election.js).
   // Without election data the greedy palette above stays.
+  const baseStateColor = stateColor.slice();
   const stateParty = new Array(nStates).fill(null);
-  const el = extras.election;
-  if (el && el.mayors) {
-    const pc = new Map((el.parties || []).map((p) => [p.id, p]));
-    for (let s = 0; s < nStates; s++) {
-      const rec = el.mayors[world.states[s]?.fips];
-      const win = rec?.candidates?.find((c) => c.elected);
-      const p = win && pc.get(win.party);
-      if (p) { stateColor[s] = parseHex(p.color); stateParty[s] = p.id; }
-    }
-  }
 
   // Border segments, grouped for batched drawing. coastLines also carry the water-side normal for foam.
+  // councilLines holds intra-county borders between general (T1) council constituencies.
   const bands = new Map(); // stateIdx -> [x0,y0,x1,y1, ix0,iy0,ix1,iy1, ...]
-  const stateLines = [], nationLines = [], coastLines = [];
+  const stateLines = [], councilLines = [], nationLines = [], coastLines = [];
+  const cdMap = extras.election?.council_districts || null;
+  const countiesRaw = world.counties || [];
+  const countyArr = world.county || [];
+  const distOfCell = cdMap
+    ? Array.from({ length: n }, (_, i) => {
+        const ci = countyArr[i];
+        return ci >= 0 && countiesRaw[ci] ? cdMap[countiesRaw[ci].geoid] || null : null;
+      })
+    : null;
   const INSET = 0.16;
   for (let i = 0; i < n; i++) {
     const o = owner[i];
@@ -83,10 +84,15 @@ export function prepareWorld(world, cities, extras = {}) {
     for (let d = 0; d < 6; d++) {
       const j = grid.neighbour(i, d);
       const oj = j < 0 ? WATER : owner[j];
-      if (oj === o) continue;
       const [ax, ay] = grid.corners[d];
       const [bx, by] = grid.corners[(d + 1) % 6];
       const seg = [cx + ax, cy + ay, cx + bx, cy + by];
+      if (oj === o) {
+        if (distOfCell && j > i && distOfCell[i] && distOfCell[j] && distOfCell[i] !== distOfCell[j]) {
+          councilLines.push(...seg);
+        }
+        continue;
+      }
       if (!bands.has(o)) bands.set(o, []);
       bands.get(o).push(...seg, cx + ax * (1 - INSET), cy + ay * (1 - INSET), cx + bx * (1 - INSET), cy + by * (1 - INSET));
       if (oj >= 0) { if (j > i) stateLines.push(...seg); }
@@ -112,10 +118,12 @@ export function prepareWorld(world, cities, extras = {}) {
   for (const c of cities) if (c.cell != null && !cityByCell.has(c.cell)) cityByCell.set(c.cell, c);
 
   const prepared = {
-    raw: world, version: v2 ? 2 : 1, grid, water, relief, cover, pct, tables, shadeK, stateColor, stateParty, bands,
-    stateLines, nationLines, coastLines, foreignCoast, cityByCell, coverRGB: null, stateLabels: null,
+    raw: world, version: v2 ? 2 : 1, grid, water, relief, cover, pct, tables, shadeK,
+    baseStateColor, stateColor, stateParty, bands,
+    stateLines, councilLines, nationLines, coastLines, foreignCoast, cityByCell, coverRGB: null, stateLabels: null,
     resources: null, terrainColors: null, colors: null, rgb: null, dim: null,
   };
+  if (extras.election) updateStateElectionColors(prepared, extras.election);
   prepared.coverRGB = tables.cover.reduce((a, t) => ((a[t.id] = t.color ? parseHex(t.color) : null), a), []);
   prepared.waterRGB = tables.water.reduce((a, t) => ((a[t.id] = t.color ? parseHex(t.color) : null), a), []);
   prepared.terrainColors = terrainColors(prepared);
@@ -189,9 +197,31 @@ export function lensScale(lens) {
   return (v) => (v - d0) / (d1 - d0);
 }
 
+/** Recompute each county's border color from the active election view (strict / camp / alliance). */
+export function updateStateElectionColors(w, el) {
+  const nStates = w.raw.states.length;
+  for (let s = 0; s < nStates; s++) {
+    w.stateColor[s] = w.baseStateColor[s];
+    w.stateParty[s] = null;
+  }
+  if (!el || !el.mayors) return;
+  const pc = new Map((el.parties || []).map((p) => [p.id, p]));
+  for (let s = 0; s < nStates; s++) {
+    const rec = el.mayors[w.raw.states[s]?.fips];
+    const win = rec?.candidates?.find((c) => c.elected);
+    const p = win && pc.get(win.party);
+    if (p) {
+      w.stateColor[s] = parseHex(p.color);
+      w.stateParty[s] = p.id;
+    }
+  }
+}
+
 // Sets w.rgb / w.colors for the terrain view (lens = null) or a lens. `band` = [t0, t1] in normalised lens
 // units (0..1 along the ramp): cells whose value falls outside it are dimmed, and w.dim[i] is set.
-export function applyLens(w, lens, band = null) {
+// When `blend` is true, the lens color is overlaid semi-transparently onto the Civ terrain so mountains,
+// forests and relief stay legible underneath.
+export function applyLens(w, lens, band = null, blend = true) {
   const n = w.grid.size;
   const rgb = new Array(n);
   const dim = new Uint8Array(n);
@@ -214,8 +244,10 @@ export function applyLens(w, lens, band = null) {
         // Out of band: mostly grey, pushed toward a cool slate so it recedes like fog rather than turning muddy.
         c = mix(desaturate(c, 0.92), DIM_RGB, 0.66);
         dim[i] = 1;
+      } else if (blend) {
+        c = mix(base, c, 0.56);
       }
-      rgb[i] = shade(c, w.shadeK[i] * 0.6);
+      rgb[i] = shade(c, w.shadeK[i] * (blend ? 0.5 : 0.6));
     }
   }
   w.rgb = rgb;
