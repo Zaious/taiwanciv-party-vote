@@ -1,0 +1,12 @@
+# Cloudflare Workers (static assets only) for https://taiwanciv-party-vote.chroniclecore.com/
+# Deployed by .github/workflows/deploy.yml on every push to main (secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID),
+# or by hand: npx wrangler@4 deploy
+name = "taiwanciv-party-vote"
+compatibility_date = "2026-12-01"
+routes = [{ pattern = "taiwanciv-party-vote.chroniclecore.com", custom_domain = true }]
+workers_dev = false
+
+[assets]
+directory = "web"
+# The map keeps its state in the URL hash, so there are no client-side routes to fall back to index.html for.
+not_found_handling = "none"

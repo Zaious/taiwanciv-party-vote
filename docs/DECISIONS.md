@@ -126,3 +126,8 @@
     - 起因：決策 41 的海域預烘焙底圖只在烘焙時呼叫 `drawWater()`，而海岸（浪花、淺灘、沙灘邊、平滑岸線）是由 `drawWater()` 排進佇列、再由下一次 `drawRivers()` 畫出。所以只有烘焙後的第一次重畫有海岸線，之後所有選舉濾鏡畫面，以及地形模式 `Rpx <= 22` 的畫面，都只剩六角格鋸齒岸線。
     - 做法：`drawStatic()` 用烘焙底圖時，在河流這一步明確呼叫 `drawShore(ctx, w, cells, …)`（同時清掉烘焙留下的佇列），回到決策 41 之前每次重畫都有海岸線的行為；`drawShore` 也接受 `view`，分段重畫時只描可見範圍。
     - 驗證：固定海岸視角，用決策 41 之前的版本 2630ce8、修正前、修正後分別呈現並比對。差異像素從 1,786–3,532 降到 10–263（剩下的是烘焙水面紋理比較柔），肉眼看海岸線已回來。分段重畫與整片重畫的差異仍是反鋸齒等級（最大 21/255），拖曳測試的整片重建仍是 0 次。
+44. **GitHub repo、正式佈署與 CI/CD（2026-12-04）**：
+    - 佈署比照 ownvoice、smallol、jevtrpg、basesmall 等 chroniclecore 子網域：Cloudflare Workers 靜態資產＋自訂網域（`wrangler.toml`，`[assets] directory = "web"`），取代第 17 條原訂的 GitHub Pages。`web/.assetsignore` 排除上游開發頁 `web/dev/`（repo 保留，不上線）。2026-12-04 已從本機首次佈署，`https://taiwanciv-party-vote.chroniclecore.com/` 上線（版本 0988f4e9）。
+    - `.github/workflows/deploy.yml`：push 到 main 先檢查（前端 JS 語法、`web/data` JSON 可解析、`consensus/*.yaml` 可解析），通過才用 `cloudflare/wrangler-action` 佈署；PR 只跑檢查。需要 repo secrets `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`（account id 不寫進 repo）。
+    - JS 檢查先複製成 `.mjs` 再 `node --check`：實測 `.js` 同時有 `import` 和語法錯誤時，Node 的 ESM 自動判斷會誤報通過。
+    - git 原本是淺層 clone，GitHub 不收；已 `git fetch --unshallow upstream` 補齊上游歷史（commit hash 不變）。repo 先建為私有，轉公開前依 README 規範做發布檢查。

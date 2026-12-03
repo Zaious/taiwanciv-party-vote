@@ -1,0 +1,55 @@
+# 檢查與佈署：每次 push 到 main 先跑檢查，通過才佈署到 https://taiwanciv-party-vote.chroniclecore.com/
+# PR 只跑檢查。佈署需要 repo secrets：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID。
+name: 檢查與佈署
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: 檢查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 前端 JS 語法
+        # 先複製成 .mjs 再檢查：.js 裡有 import 又有語法錯誤時，node --check 的 ESM 自動判斷會誤報通過。
+        run: |
+          fail=0
+          for f in $(find web/js -name '*.js'); do
+            cp "$f" "$RUNNER_TEMP/check.mjs"
+            node --check "$RUNNER_TEMP/check.mjs" || { echo "::error file=$f::JS 語法錯誤"; fail=1; }
+          done
+          exit $fail
+      - name: 網站資料 JSON 可解析
+        run: node scripts/ci_check_json.mjs web/data
+      - name: 共識本 YAML 可解析
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 -c "import sys, yaml; [yaml.safe_load(open(f, encoding='utf-8')) for f in sys.argv[1:]]; print(len(sys.argv) - 1, 'YAML OK')" consensus/*.yaml
+
+  deploy:
+    name: 佈署到 Cloudflare
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://taiwanciv-party-vote.chroniclecore.com/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.170.0"
+          command: deploy
