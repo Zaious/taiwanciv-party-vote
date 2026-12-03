@@ -9,7 +9,7 @@
 3. **查到已有臺灣版**：i-am-alvin/taiwanciv（底座）、unowhat/twciv（加了 2026 選舉）、chuanyuj/twciv、lucemia/taiwanciv。
 4. **不 fork unowhat/twciv**。查證：它的選舉只到鄉鎮；縣市長有分鄉鎮得票，議員只有縣市總席次；用選舉當晚計票（11/29 00:21）；疆界沒有依政黨上色。可借用的只有中選會網頁解析 `_cec_html.py` 與旗標色章 `paintMark`（MIT，需署名）。
 5. **改 fork i-am-alvin/taiwanciv**（commit `431789f`），因為臺灣地形美術與管線已完成。
-6. **範圍**：只做 2026 年；只做縣市長與縣市議員。被否決：里長選舉、公投、2022 比較。
+6. **範圍**：只做 2026 年；只做縣市長與縣市議員。被否決：里長選舉、公投、2022 比較。（註：2026-12-03 第 39 條已修訂為 2014–2026 四屆九合一時間軸，仍僅限縣市長與縣市議員。）
 7. **保留風格、拔掉所有社經資料**，只留地理底圖與選舉資料。人口暫時保留（旗標大小與執政人口需要），交通圖層是否保留待定。
 8. **開票所層級的目的**：分析縣市長與議員的分裂投票。最細的面是村里（7,701 個）；開票所沒有公布服務範圍，只能畫成點。
 9. **六角格太粗**：93% 的村里比一格（約 10 km²）還小，所以放大後改畫村里多邊形，全國層級保留六角格。
@@ -105,3 +105,7 @@
     - 網域與分享位址全面更新為 `https://taiwanciv-party-vote.chroniclecore.com/`（`web/index.html`、`web/js/app/share.js`、`CLAUDE.md`、`README.md`），新增 `web/robots.txt`、`web/sitemap.xml`、Schema.org `WebApplication` JSON-LD 與 `<noscript>` 摘要。
     - 出品與支持署名比照 `ownvoice.chroniclecore.com` 統一為「編年史記工作室 ChronicleCore Studio 出品，作者 Zaious、MIT 授權、Portaly 支持連結與獨立專案免責聲明」（`pedia.js`、`help.js`、`README.md`）。
     - 重新產製 1200×630 新版 `web/og-image.png`（呈現 2026 縣市長政黨版圖、金馬 1:1 跳接示意框與新版標題圖卡），並修正金門跳接框右緣深海色帶（`world.py`）。
+39. **擴充為 2014–2026 四屆九合一時間軸（修訂第 6 條）**：
+    - 經維護者同意，由單屆 2026 擴充為 **2014、2018、2022、2026 四屆九合一地方公職人員選舉**（自 2014 桃園升格後固定為 22 縣市、368 鄉鎮，共用同一組地圖底座）。
+    - 歷史三屆資料來源為中選會開放資料 `https://data.cec.gov.tw/選舉資料庫/votedata.zip`（純 UTF-8 關聯式 CSV，細至投開票所層級），由新模組 `pipeline/sources/cec_history.py` 解析。
+    - **共識本時間規則**：以當次選舉為單位（`camps_2014.yaml`、`camps_2018.yaml`、`camps_2022.yaml`、`camps_2026.yaml`），證據採「**依當時（該次選舉投票日以前）**」原則，不以事後發展回頭改寫歷史；已寫入 `docs/METHODOLOGY.md`。
