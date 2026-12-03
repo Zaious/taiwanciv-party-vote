@@ -47,6 +47,13 @@ uv run python -m unittest
 - [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)：前端與資料管線的 JSON 規格契約
 - [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md)：上游 `i-am-alvin/taiwanciv` 完整管線說明
 
+## 出品與支持
+
+- 編年史記工作室 [ChronicleCore Studio](https://studio.chroniclecore.com) 出品，作者 Zaious。
+- 正式網站：[taiwanciv-party-vote.chroniclecore.com](https://taiwanciv-party-vote.chroniclecore.com/)
+- 本專案免費且開源（MIT 授權，[原始碼在 GitHub](https://github.com/Zaious/taiwanciv-party-vote)）。如果這張地圖對你有幫助，歡迎到 [Portaly](https://portaly.cc/chroniclecore) 支持作者；贊助不會解鎖任何功能。
+- 本專案為獨立作品，與中央選舉委員會、任何政黨或候選人皆無關聯，亦未獲得其認可或贊助。
+
 ## 原作與署名
 
 - 源自 Andrej Karpathy 的 [usaciv](https://karpathy.ai/usaciv/)（MIT 授權）。

@@ -101,3 +101,7 @@
 37. **正式定名「臺灣文明地圖 ✕ 選舉編年史」並重寫 `README.md`**：
     - 全面更新 `web/index.html`（標題、OG／Twitter 卡片、上方列品牌文字）、`web/js/app/share.js`（分享圖卡標題）、`web/js/ui/pedia.js`（資料年鑑）與 `CLAUDE.md` 為「臺灣文明地圖 ✕ 選舉編年史」。
     - 重寫 `README.md`，補齊多尺度地圖、11 項濾鏡、分裂投票工具組、判讀限制、本機執行與文件索引。
+38. **正式網域、SEO 與出品署名對齊（`taiwanciv-party-vote.chroniclecore.com`）**：
+    - 網域與分享位址全面更新為 `https://taiwanciv-party-vote.chroniclecore.com/`（`web/index.html`、`web/js/app/share.js`、`CLAUDE.md`、`README.md`），新增 `web/robots.txt`、`web/sitemap.xml`、Schema.org `WebApplication` JSON-LD 與 `<noscript>` 摘要。
+    - 出品與支持署名比照 `ownvoice.chroniclecore.com` 統一為「編年史記工作室 ChronicleCore Studio 出品，作者 Zaious、MIT 授權、Portaly 支持連結與獨立專案免責聲明」（`pedia.js`、`help.js`、`README.md`）。
+    - 重新產製 1200×630 新版 `web/og-image.png`（呈現 2026 縣市長政黨版圖、金馬 1:1 跳接示意框與新版標題圖卡），並修正金門跳接框右緣深海色帶（`world.py`）。

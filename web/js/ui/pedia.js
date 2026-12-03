@@ -59,10 +59,13 @@ export function initPedia(data) {
       <p>拖曳或按方向鍵／WASD 平移 · 滾輪、+/– 或雙擊縮放 · 點擊縣市開啟選情面板 · 放大至村里後點擊查看各投開票所明細 ·
       / 或 ⌘K 搜尋 · L 切換濾鏡 · ? 查看操作說明 · Esc 關閉視窗。</p>
       <p>網址列隨時保存目前畫面狀態（濾鏡、透視／實心、左右對照、票數氣泡、嚴格版／陣營版、自組聯盟與視角）；按「分享」可複製連結或下載 1600×900 圖片。</p>
-      <h4>原始碼與致謝</h4>
-      <p>本站 fork 自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a>（MIT 授權），
-      源自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）。原始碼：
-      <a href="${SOURCE_URL}" target="_blank" rel="noopener">${esc(SOURCE_URL.replace(/^https:\/\//, ""))}</a></p>` },
+      <h4>出品、支持與原始碼</h4>
+      <p>編年史記工作室 <a href="https://studio.chroniclecore.com" target="_blank" rel="noopener">ChronicleCore Studio</a> 出品，作者 Zaious。
+      MIT 授權，<a href="${SOURCE_URL}" target="_blank" rel="noopener">原始碼在 GitHub</a>。</p>
+      <p>本站免費且開源。如果這張地圖對你有幫助，歡迎到 <a href="https://portaly.cc/chroniclecore" target="_blank" rel="noopener">Portaly</a> 支持作者；贊助不會解鎖任何功能。</p>
+      <p class="muted">本專案為獨立作品，與中央選舉委員會、任何政黨或候選人皆無關聯，亦未獲得其認可或贊助。
+      地圖引擎 fork 自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a>（MIT 授權），
+      源自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）。</p>` },
 
     { id: "Methodology", title: "方法論與陣營", html: () => `
       ${h2("pedia", "⚖️", "方法論與陣營")}
@@ -163,8 +166,9 @@ export function initPedia(data) {
         <span class="muted">${[s.publisher, s.license, s.vintage].filter(Boolean).map(esc).join(" · ")}${
           s.homepage ? ` · <a href="${esc(s.homepage)}" target="_blank" rel="noopener">官方網站</a>` : ""}</span></p>
         <table>${(s.files || []).map((f) => `<tr><td><code>${esc(f.url || "")}</code></td><td class="muted" style="white-space:nowrap">${esc((f.retrieved || "").slice(0, 10))}<br>${((f.bytes || 0) / 1e6).toFixed(1)} MB</td></tr>`).join("")}</table>`).join("")}
-      <p class="muted">地圖引擎改編自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a> 與 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）；
-      本站原始碼：<a href="${SOURCE_URL}" target="_blank" rel="noopener">${esc(SOURCE_URL.replace(/^https:\/\//, ""))}</a></p>`;
+      <p class="muted">編年史記工作室 <a href="https://studio.chroniclecore.com" target="_blank" rel="noopener">ChronicleCore Studio</a> 出品，作者 Zaious。
+      MIT 授權，<a href="${SOURCE_URL}" target="_blank" rel="noopener">原始碼在 GitHub</a>；歡迎到 <a href="https://portaly.cc/chroniclecore" target="_blank" rel="noopener">Portaly</a> 支持作者。
+      地圖引擎改編自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a> 與 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）。</p>` ;
     } },
   ];
   const pageById = new Map(pages.map((p) => [p.id, p]));

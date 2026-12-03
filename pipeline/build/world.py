@@ -504,7 +504,9 @@ def build() -> None:
             m, _ = mean_std(stats_all[i])
             if m is None:
                 no_elev += 1
-                elev[i] = -4000  # outside the elevation window: assume deep ocean
+                cx, cy = grid.center(*grid.col_row(i))
+                # Inset boxes sit on the shallow Taiwan Strait shelf; avoid a dark deep-ocean stripe at box edges.
+                elev[i] = -50 if proj.inset_for_xy(cx, cy) is not None else -4000
             elif water[i] != LAKE and below_sea[i]:
                 elev[i] = round(below_sum[i] / below_sea[i])  # sea: mean depth of the samples under water
             else:
