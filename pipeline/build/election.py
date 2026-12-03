@@ -21,14 +21,15 @@ from ..core.paths import ROOT
 from ..core.store import load_interim, load_interim_payload, write_web
 from .growth import Growth
 
-REQUIRES = ["_world", "cec_2026", "cec_history", "ris_population"]
+REQUIRES = ["_world", "cec_2026", "cec_history", "cec_national", "ris_population"]
 PRODUCES = [
     "election_years.json",
     "election.json",
     "lenses.json",
     "election_villages.json",
 ]
-YEARS = (2014, 2018, 2022, 2026)
+YEARS = (2014, 2016, 2018, 2020, 2022, 2024, 2026)
+NATIONAL_YEARS = {2016, 2020, 2024}
 DEFAULT_YEAR = 2026
 CONSENSUS_REPO_BASE = "https://github.com/Zaious/taiwanciv-party-vote/blob/main/consensus"
 CONSENSUS_PR_URL = "https://github.com/Zaious/taiwanciv-party-vote/pulls"
@@ -120,6 +121,7 @@ def _build_county_election(
     prev_year: int | None = None,
 ) -> tuple[dict, dict[str, dict], dict[str, dict]]:
     cec = cec_payload["data"]
+    kind = "national" if year in NATIONAL_YEARS else "local"
     growth = Growth(ris)
     extra_parties: dict[str, dict] = {}
     used_party_ids: set[str] = set()
@@ -267,6 +269,8 @@ def _build_county_election(
     c_town_s: dict[str, Counter[str]] = defaultdict(Counter)
     c_town_c: dict[str, Counter[str]] = defaultdict(Counter)
     c_town_v: Counter[str] = Counter()
+    pr_town_s: dict[str, Counter[str]] = defaultdict(Counter)
+    pr_town_v: Counter[str] = Counter()
 
     for county, m in cec["mayors"].items():
         s_pids = [_party_id(c["party"], extra_parties) for c in m["candidates"]]
@@ -291,13 +295,130 @@ def _build_county_election(
                         c_town_s[g][sp] += v
                         c_town_c[g][cp] += v
 
-    for g in sorted(set(m_town_s) | set(c_town_s)):
+    pr_out = None
+    nat_pres_out = None
+    if kind == "national":
+        # National presidential summary
+        nat_cands = cec.get("national_president") or []
+        nat_valid = sum(m["totals"]["valid"] or 0 for m in cec["mayors"].values())
+        nat_ballots = sum(m["totals"]["ballots"] or 0 for m in cec["mayors"].values())
+        nat_electorate = sum(m["totals"]["electorate"] or 0 for m in cec["mayors"].values())
+        nat_pres_out = {
+            "valid": nat_valid,
+            "ballots": nat_ballots,
+            "electorate": nat_electorate,
+            "turnout": _ratio(nat_ballots, nat_electorate),
+            "candidates": [
+                {
+                    "id": c["id"],
+                    "no": c["no"],
+                    "name": c["name"],
+                    "vice": c.get("vice") or "",
+                    "party": _party_id(c["party"], extra_parties),
+                    "votes": c["votes"],
+                    "share": _ratio(c["votes"], nat_valid),
+                    "elected": bool(c["elected"]),
+                }
+                for c in sorted(nat_cands, key=lambda x: -x["votes"])
+            ],
+        }
+        # PR party-list totals + by-county + by-township
+        pr_seats_map = cec.get("pr_seats") or {}
+        pr_by_county_raw = cec.get("pr") or {}
+        pr_nat_votes: Counter[str] = Counter()
+        pr_nat_seats: Counter[str] = Counter()
+        pr_nat_valid = 0
+        pr_nat_ballots = 0
+        pr_nat_electorate = 0
+        pr_by_county_out: dict[str, dict] = {}
+        for pname, seats in pr_seats_map.items():
+            pid = _party_id(pname, extra_parties)
+            used_party_ids.add(pid)
+            pr_nat_seats[pid] += seats
+        for county, pm in sorted(pr_by_county_raw.items()):
+            s_pids = [_party_id(c["party"], extra_parties) for c in pm["candidates"]]
+            for pid in s_pids:
+                used_party_ids.add(pid)
+            ptot = pm["totals"]
+            pvalid = ptot["valid"] or 0
+            pr_nat_valid += pvalid
+            pr_nat_ballots += ptot["ballots"] or 0
+            pr_nat_electorate += ptot["electorate"] or 0
+            c_by_p: Counter[str] = Counter()
+            for c, pid in zip(pm["candidates"], s_pids):
+                if c["votes"]:
+                    c_by_p[pid] += c["votes"]
+                    pr_nat_votes[pid] += c["votes"]
+            pr_by_county_out[county] = {
+                "valid": pvalid,
+                "ballots": ptot["ballots"] or 0,
+                "electorate": ptot["electorate"] or 0,
+                "turnout": _ratio(ptot["ballots"], ptot["electorate"]),
+                "by_party": {
+                    pid: {"votes": v, "share": _ratio(v, pvalid)}
+                    for pid, v in c_by_p.most_common()
+                },
+            }
+            for st in pm["stations"]:
+                g = f"{county}{st['d']}"
+                pr_town_v[g] += st["valid"] or 0
+                for pid, v in zip(s_pids, st["votes"]):
+                    if v:
+                        pr_town_s[g][pid] += v
+        pr_out = {
+            "seats": sum(pr_nat_seats.values()),
+            "valid": pr_nat_valid,
+            "ballots": pr_nat_ballots,
+            "electorate": pr_nat_electorate,
+            "turnout": _ratio(pr_nat_ballots, pr_nat_electorate),
+            "by_party": {
+                pid: {
+                    "seats": pr_nat_seats.get(pid, 0),
+                    "votes": pr_nat_votes[pid],
+                    "share": _ratio(pr_nat_votes[pid], pr_nat_valid),
+                }
+                for pid in sorted(pr_nat_votes, key=lambda k: (-pr_nat_seats.get(k, 0), -pr_nat_votes[k]))
+            },
+            "by_county": pr_by_county_out,
+        }
+        # Attach per-district elected winner summary for regional legislators in county panel
+        for county, co in cec["councils"].items():
+            d_list = []
+            for y, dist in sorted(co["districts"].items()):
+                d_valid = dist["totals"]["valid"] or 0
+                sorted_c = sorted(dist["candidates"], key=lambda x: -(x["votes"] or 0))
+                winner = next((x for x in sorted_c if x["elected"]), sorted_c[0] if sorted_c else None)
+                runner = next((x for x in sorted_c if x is not winner), None)
+                if winner:
+                    d_list.append({
+                        "y": y,
+                        "name": dist.get("name") or f"第{int(y)}選舉區",
+                        "winner": {
+                            "name": winner["name"],
+                            "party": _party_id(winner["party"], extra_parties),
+                            "votes": winner["votes"],
+                            "share": _ratio(winner["votes"], d_valid),
+                        },
+                        "runner": {
+                            "name": runner["name"],
+                            "party": _party_id(runner["party"], extra_parties),
+                            "votes": runner["votes"],
+                            "share": _ratio(runner["votes"], d_valid),
+                        } if runner else None,
+                    })
+            if county in councils_out:
+                councils_out[county]["districts_detail"] = d_list
+
+    for g in sorted(set(m_town_s) | set(c_town_s) | set(pr_town_s)):
         trec: dict = {
             "m": dict(m_town_s[g]),
             "mv": m_town_v[g],
             "c": dict(c_town_s[g]),
             "cv": c_town_v[g],
         }
+        if kind == "national":
+            trec["pr"] = dict(pr_town_s[g])
+            trec["prv"] = pr_town_v[g]
         if m_town_c[g] != m_town_s[g]:
             trec["mc"] = dict(m_town_c[g])
         if c_town_c[g] != c_town_s[g]:
@@ -318,6 +439,7 @@ def _build_county_election(
     election_doc = {
         "version": 1,
         "year": year,
+        "kind": kind,
         "prev_year": prev_year,
         "date": cec.get("date") or ("2026-11-28" if year == 2026 else None),
         "vintage": cec_payload.get("vintage"),
@@ -343,6 +465,10 @@ def _build_county_election(
             "population_governed": dict(summary_pop.most_common()),
         },
     }
+    if nat_pres_out is not None:
+        election_doc["national_president"] = nat_pres_out
+    if pr_out is not None:
+        election_doc["pr"] = pr_out
     return election_doc, extra_parties, camp_by_id
 
 
@@ -385,6 +511,22 @@ def _build_township_lenses(
                     if v:
                         rec["by_party"][pid] += v
 
+    kind = election_doc.get("kind") or ("national" if year in NATIONAL_YEARS else "local")
+    is_nat = kind == "national"
+    pr_town: dict[str, dict] = defaultdict(lambda: {"by_party": Counter(), "valid": 0, "ballots": 0, "electorate": 0})
+    if is_nat:
+        for county, pm in (cec.get("pr") or {}).items():
+            pids = [_party_id(c["party"], extra_parties) for c in pm["candidates"]]
+            for st in pm["stations"]:
+                geoid = f"{county}{st['d']}"
+                rec = pr_town[geoid]
+                rec["valid"] += st["valid"] or 0
+                rec["ballots"] += st["ballots"] or 0
+                rec["electorate"] += st["electorate"] or 0
+                for pid, v in zip(pids, st["votes"]):
+                    if v:
+                        rec["by_party"][pid] += v
+
     # Map township stats onto hex cells via world["county"] (index into world["counties"])
     owner = world["owner"]
     cell_county = world["county"]
@@ -419,13 +561,23 @@ def _build_township_lenses(
             return 1.0
         return round((top2[0][1] - top2[1][1]) / valid, 4)
 
-    bivar_cats = [
-        {"id": "kmt_both", "name": "一致：市長藍 × 議員藍", "color": "#2f6df6"},
-        {"id": "split_kmt_m", "name": "分裂：市長藍 × 議員非藍", "color": "#e08e36"},
-        {"id": "split_dpp_m", "name": "分裂：市長綠 × 議員非綠", "color": "#b554c7"},
-        {"id": "dpp_both", "name": "一致：市長綠 × 議員綠", "color": "#2bb673"},
-        {"id": "other", "name": "其他／無黨主導", "color": "#8c94a0"},
-    ]
+    bivar_cats = (
+        [
+            {"id": "kmt_both", "name": "一致：總統藍 × 政黨藍", "color": "#2f6df6"},
+            {"id": "split_kmt_m", "name": "分裂：總統藍 × 政黨非藍", "color": "#e08e36"},
+            {"id": "split_dpp_m", "name": "分裂：總統綠 × 政黨非綠", "color": "#b554c7"},
+            {"id": "dpp_both", "name": "一致：總統綠 × 政黨綠", "color": "#2bb673"},
+            {"id": "other", "name": "其他／第三勢力主導", "color": "#8c94a0"},
+        ]
+        if is_nat
+        else [
+            {"id": "kmt_both", "name": "一致：市長藍 × 議員藍", "color": "#2f6df6"},
+            {"id": "split_kmt_m", "name": "分裂：市長藍 × 議員非藍", "color": "#e08e36"},
+            {"id": "split_dpp_m", "name": "分裂：市長綠 × 議員非綠", "color": "#b554c7"},
+            {"id": "dpp_both", "name": "一致：市長綠 × 議員綠", "color": "#2bb673"},
+            {"id": "other", "name": "其他／無黨主導", "color": "#8c94a0"},
+        ]
+    )
     bivar_ramp = [c["color"] for c in bivar_cats]
 
     def _split_pp(mr: dict | None, cr: dict | None, pid: str) -> float | None:
@@ -457,8 +609,13 @@ def _build_township_lenses(
     v_c_turn: list[float | None] = [None] * n
     v_c_ind: list[float | None] = [None] * n
     v_c_third: list[float | None] = [None] * n
+    v_pr_win: list[int | None] = [None] * n
+    v_pr_third: list[float | None] = [None] * n
     v_sp_kmt: list[float | None] = [None] * n
     v_sp_dpp: list[float | None] = [None] * n
+    v_sp_tpp: list[float | None] = [None] * n
+    v_sp_leg_kmt: list[float | None] = [None] * n
+    v_sp_leg_dpp: list[float | None] = [None] * n
     v_sp_biv: list[int | None] = [None] * n
     v_sw_flip: list[int | None] = [None] * n
     v_sw_kmt: list[float | None] = [None] * n
@@ -466,6 +623,9 @@ def _build_township_lenses(
 
     prev_towns = (prev_election_doc or {}).get("townships") or {}
     prev_year = (prev_election_doc or {}).get("year")
+    has_tpp_pres = is_nat and any(
+        c.get("party") == "tpp" for c in (election_doc.get("national_president") or {}).get("candidates", [])
+    )
 
     def _swing_flip(mr: dict | None, pr: dict | None) -> int | None:
         if not mr or not pr or not mr["by_party"] or not pr.get("m"):
@@ -517,25 +677,42 @@ def _build_township_lenses(
             v_cd_win[i] = _winner_cat(Counter(cd_stats[dkey]["c"]))
         elif cr:
             v_cd_win[i] = _winner_cat(cr["by_party"])
-        v_sp_kmt[i] = _split_pp(mr, cr, "kmt")
-        v_sp_dpp[i] = _split_pp(mr, cr, "dpp")
-        v_sp_biv[i] = _bivar(mr, cr)
+        if is_nat:
+            prr = pr_town.get(g)
+            if prr:
+                v_pr_win[i] = _winner_cat(prr["by_party"])
+                if prr["valid"] > 0:
+                    t3 = sum(v for pid, v in prr["by_party"].items() if pid not in ("kmt", "dpp", "ind"))
+                    v_pr_third[i] = _ratio(t3, prr["valid"])
+            v_sp_kmt[i] = _split_pp(mr, prr, "kmt")
+            v_sp_dpp[i] = _split_pp(mr, prr, "dpp")
+            if has_tpp_pres:
+                v_sp_tpp[i] = _split_pp(mr, prr, "tpp")
+            v_sp_leg_kmt[i] = _split_pp(mr, cr, "kmt")
+            v_sp_leg_dpp[i] = _split_pp(mr, cr, "dpp")
+            v_sp_biv[i] = _bivar(mr, prr)
+        else:
+            v_sp_kmt[i] = _split_pp(mr, cr, "kmt")
+            v_sp_dpp[i] = _split_pp(mr, cr, "dpp")
+            v_sp_biv[i] = _bivar(mr, cr)
         if prev_towns:
             pr = prev_towns.get(g)
             v_sw_flip[i] = _swing_flip(mr, pr)
             v_sw_kmt[i] = _swing_pp(mr, pr, "kmt")
             v_sw_dpp[i] = _swing_pp(mr, pr, "dpp")
 
+    p_label = "總統" if is_nat else "縣市長"
+    s_label = "區域立委" if is_nat else "議員"
     groups = [
-        {"id": "mayor", "name": "縣市長選舉"},
-        {"id": "council", "name": "縣市議員選舉"},
-        {"id": "split", "name": "分裂投票"},
+        {"id": "mayor", "name": f"{p_label}選舉"},
+        {"id": "council", "name": "政黨票與區域立委" if is_nat else "縣市議員選舉"},
+        {"id": "split", "name": "同日分裂投票" if is_nat else "分裂投票"},
     ]
     lenses_list = [
         {
             "id": "mayor_winner",
             "group": "mayor",
-            "name": "縣市長最高票政黨",
+            "name": f"{p_label}最高票政黨",
             "icon": "l-mayor",
             "emoji": "🏛️",
             "unit": "",
@@ -544,16 +721,16 @@ def _build_township_lenses(
             "domain": [0, len(categories) - 1],
             "ramp": cat_ramp,
             "categories": categories,
-            "note": "依各鄉鎮市區之縣市長候選人得票數彙總，取最高票所屬之中選會推薦政黨（嚴格版）。",
+            "note": f"依各鄉鎮市區之{p_label}候選人得票數彙總，色相＝最高票政黨、深淺＝領先強度。",
             "higher_is": "neutral",
             "source": source_id,
-            "description": f"各鄉鎮市區 {year} 縣市長選舉最高票候選人所屬推薦政黨。",
+            "description": f"各鄉鎮市區 {year} {p_label}選舉最高票政黨（深淺代表領先差距）。",
             "values": v_m_win,
         },
         {
             "id": "mayor_margin",
             "group": "mayor",
-            "name": "縣市長領先差距",
+            "name": f"{p_label}領先差距",
             "icon": "l-margin",
             "emoji": "⚖️",
             "unit": "",
@@ -563,169 +740,370 @@ def _build_township_lenses(
             "ramp": ["#2b3a4a", "#4e79a7", "#f2c14e", "#e15759"],
             "higher_is": "neutral",
             "source": source_id,
-            "description": f"各鄉鎮市區 {year} 縣市長選舉第一名與第二名得票率之差（分母為該鄉鎮有效票）。",
+            "description": f"各鄉鎮市區 {year} {p_label}選舉第一名與第二名得票率之差（分母為該鄉鎮有效票）。",
             "values": v_m_margin,
         },
         {
             "id": "mayor_turnout",
             "group": "mayor",
-            "name": "縣市長投票率",
+            "name": f"{p_label}投票率",
             "icon": "l-turnout",
             "emoji": "🗳️",
             "unit": "",
             "format": "pct",
             "scale": "linear",
-            "domain": [0.45, 0.8],
+            "domain": [0.45, 0.85 if is_nat else 0.8],
             "ramp": ["#263238", "#3b6e8c", "#5ea8a7", "#c7e9b4"],
             "higher_is": "neutral",
             "source": source_id,
-            "description": f"各鄉鎮市區 {year} 縣市長選舉投票率（投票數 ÷ 選舉人數）。",
+            "description": f"各鄉鎮市區 {year} {p_label}選舉投票率（投票數 ÷ 選舉人數）。",
             "values": v_m_turn,
-        },
-        {
-            "id": "council_winner",
-            "group": "council",
-            "name": "議員最高票政黨",
-            "icon": "l-council",
-            "emoji": "📜",
-            "unit": "",
-            "format": "category",
-            "scale": "linear",
-            "domain": [0, len(categories) - 1],
-            "ramp": cat_ramp,
-            "categories": categories,
-            "note": "彙整各鄉鎮市區所有投開票所之議員候選人得票（含原住民選區），深淺代表領先強度。",
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"各鄉鎮市區 {year} 縣市議員選舉各政黨合計最高票政黨（深淺代表領先差距）。",
-            "values": v_c_win,
-        },
-        {
-            "id": "council_dist_winner",
-            "group": "council",
-            "name": "議員選區版圖（按選區強度）",
-            "icon": "l-council",
-            "emoji": "🏛️",
-            "unit": "",
-            "format": "category",
-            "scale": "linear",
-            "domain": [0, len(categories) - 1],
-            "ramp": cat_ramp,
-            "categories": categories,
-            "note": f"以 {year} 年一般議員選區（T1）為單元彙總各政黨得票，色相＝最高票政黨、深淺＝該選區領先強度（淺＝激戰、深＝鐵票區）。",
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"按 {year} 一般議員選區彙總之最高票政黨與領先強度。",
-            "values": v_cd_win,
-        },
-        {
-            "id": "council_turnout",
-            "group": "council",
-            "name": "議員投票率",
-            "icon": "l-turnout",
-            "emoji": "🗳️",
-            "unit": "",
-            "format": "pct",
-            "scale": "linear",
-            "domain": [0.45, 0.8],
-            "ramp": ["#263238", "#3b6e8c", "#5ea8a7", "#c7e9b4"],
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"各鄉鎮市區 {year} 縣市議員選舉投票率（投票數 ÷ 選舉人數）。",
-            "values": v_c_turn,
-        },
-        {
-            "id": "council_ind_share",
-            "group": "council",
-            "name": "無黨籍議員得票率",
-            "icon": "l-council",
-            "emoji": "⚪",
-            "unit": "",
-            "format": "pct",
-            "scale": "linear",
-            "domain": [0.0, 0.7],
-            "ramp": ["#1e293b", "#64748b", "#cbd5e1", "#f8fafc"],
-            "note": "無黨籍（未經政黨推薦）議員候選人合計得票 ÷ 該區議員有效票；反映地方派系與非政黨經營勢力。",
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"各鄉鎮市區 {year} 無黨籍議員候選人合計得票率。",
-            "values": v_c_ind,
-        },
-        {
-            "id": "council_third_share",
-            "group": "council",
-            "name": "第三勢力議員得票率",
-            "icon": "l-council",
-            "emoji": "🌀",
-            "unit": "",
-            "format": "pct",
-            "scale": "linear",
-            "domain": [0.0, 0.35],
-            "ramp": ["#1a2433", "#1e6070", "#22c1c3", "#f0b429"],
-            "note": "除國民黨、民進黨與無黨籍以外之所有政黨（民眾黨、時代力量、親民黨、勞動黨、新黨、社民黨、台聯、基進、綠黨、小歐盟等）議員合計得票率。",
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"各鄉鎮市區 {year} 第三勢力政黨議員候選人合計得票率。",
-            "values": v_c_third,
-        },
-        {
-            "id": "split_bivar",
-            "group": "split",
-            "name": "分裂投票 2×2 結構",
-            "icon": "l-split",
-            "emoji": "🔀",
-            "unit": "",
-            "format": "category",
-            "scale": "linear",
-            "domain": [0, len(bivar_cats) - 1],
-            "ramp": bivar_ramp,
-            "categories": bivar_cats,
-            "note": "2×2 雙變量對照：同時比較縣市長最高票與議員最高票政黨（橘＝市長藍×議員非藍、紫＝市長綠×議員非綠）。屬區位推論，非個人分票。",
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"{year} 縣市長與議員最高票政黨之 2×2 雙變量結構（標示分裂投票區）。",
-            "values": v_sp_biv,
-        },
-        {
-            "id": "split_kmt",
-            "group": "split",
-            "name": "國民黨 分票差（長−議）",
-            "icon": "l-split",
-            "emoji": "📊",
-            "unit": "pp",
-            "format": "float",
-            "scale": "linear",
-            "domain": [-30.0, 30.0],
-            "ramp": ["#b554c7", "#52627a", "#e5e7eb", "#60a5fa", "#1d4ed8"],
-            "note": "國民黨縣市長得票率 − 國民黨議員得票率（百分點）。正值＝市長高於議員，負值＝議員高於市長；斜線標示議員未提名或單人提名區。",
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"{year} 國民黨在各區的縣市長得票率減議員得票率（單位：百分點 pp）。",
-            "values": v_sp_kmt,
-        },
-        {
-            "id": "split_dpp",
-            "group": "split",
-            "name": "民進黨 分票差（長−議）",
-            "icon": "l-split",
-            "emoji": "📊",
-            "unit": "pp",
-            "format": "float",
-            "scale": "linear",
-            "domain": [-30.0, 30.0],
-            "ramp": ["#d97706", "#6b7280", "#e5e7eb", "#6ee7b7", "#059669"],
-            "note": "民進黨縣市長得票率 − 民進黨議員得票率（百分點）。正值＝市長高於議員，負值＝議員高於市長；斜線標示議員未提名或單人提名區。",
-            "higher_is": "neutral",
-            "source": source_id,
-            "description": f"{year} 民進黨在各區的縣市長得票率減議員得票率（單位：百分點 pp）。",
-            "values": v_sp_dpp,
         },
     ]
 
+    if is_nat:
+        lenses_list.extend([
+            {
+                "id": "pr_winner",
+                "group": "council",
+                "name": "不分區政黨票最高票政黨",
+                "icon": "l-council",
+                "emoji": "🎟️",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(categories) - 1],
+                "ramp": cat_ramp,
+                "categories": categories,
+                "note": "全國不分區政黨票最高票政黨（深淺代表領先強度），不受單一選區候選人與提名數影響，是最純粹的政黨支持度指標。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 全國不分區政黨票最高票政黨與領先強度。",
+                "values": v_pr_win,
+            },
+            {
+                "id": "council_dist_winner",
+                "group": "council",
+                "name": "區域立委 73 選區版圖（按選區強度）",
+                "icon": "l-council",
+                "emoji": "🏛️",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(categories) - 1],
+                "ramp": cat_ramp,
+                "categories": categories,
+                "note": f"以 {year} 年 73 個區域立委選舉區為單元彙總，色相＝勝選政黨、深淺＝該選區領先強度。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"按 {year} 區域立委選區彙總之最高票政黨與領先強度。",
+                "values": v_cd_win,
+            },
+            {
+                "id": "council_winner",
+                "group": "council",
+                "name": "區域立委（按鄉鎮最高票）",
+                "icon": "l-council",
+                "emoji": "📜",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(categories) - 1],
+                "ramp": cat_ramp,
+                "categories": categories,
+                "note": "彙整各鄉鎮市區區域立委得票最高之政黨（深淺代表領先強度）。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 區域立委最高票政黨。",
+                "values": v_c_win,
+            },
+            {
+                "id": "pr_third_share",
+                "group": "council",
+                "name": "第三勢力政黨票得票率",
+                "icon": "l-council",
+                "emoji": "🌀",
+                "unit": "",
+                "format": "pct",
+                "scale": "linear",
+                "domain": [0.0, 0.4],
+                "ramp": ["#1a2433", "#1e6070", "#22c1c3", "#f0b429"],
+                "note": "除國民黨與民進黨以外之所有政黨（民眾黨、時代力量、親民黨、台灣基進、綠黨、小歐盟等）不分區政黨票合計得票率。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 第三勢力不分區政黨票合計得票率。",
+                "values": v_pr_third,
+            },
+            {
+                "id": "council_ind_share",
+                "group": "council",
+                "name": "無黨籍區域立委得票率",
+                "icon": "l-council",
+                "emoji": "⚪",
+                "unit": "",
+                "format": "pct",
+                "scale": "linear",
+                "domain": [0.0, 0.7],
+                "ramp": ["#1e293b", "#64748b", "#cbd5e1", "#f8fafc"],
+                "note": "無黨籍區域立委候選人合計得票 ÷ 該區區域立委有效票。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 無黨籍區域立委得票率。",
+                "values": v_c_ind,
+            },
+            {
+                "id": "split_bivar",
+                "group": "split",
+                "name": "分裂投票 2×2（總統 × 政黨票）",
+                "icon": "l-split",
+                "emoji": "🔀",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(bivar_cats) - 1],
+                "ramp": bivar_ramp,
+                "categories": bivar_cats,
+                "note": "同日 2×2 雙變量對照：同時比較總統最高票與不分區政黨票最高票（無提名不足雜訊；仍屬區位推論，非個人分票）。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 總統與不分區政黨票之 2×2 雙變量分裂投票結構。",
+                "values": v_sp_biv,
+            },
+            {
+                "id": "split_kmt",
+                "group": "split",
+                "name": "國民黨 分票差（總統−政黨票）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-25.0, 25.0],
+                "ramp": ["#b554c7", "#52627a", "#e5e7eb", "#60a5fa", "#1d4ed8"],
+                "note": "國民黨總統得票率 − 國民黨不分區政黨票得票率（百分點 pp）。正值＝總統高於政黨票、負值＝政黨票高於總統。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 國民黨總統得票率減不分區政黨票得票率（pp）。",
+                "values": v_sp_kmt,
+            },
+            {
+                "id": "split_dpp",
+                "group": "split",
+                "name": "民進黨 分票差（總統−政黨票）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-25.0, 25.0],
+                "ramp": ["#d97706", "#6b7280", "#e5e7eb", "#6ee7b7", "#059669"],
+                "note": "民進黨總統得票率 − 民進黨不分區政黨票得票率（百分點 pp）。正值＝總統高於政黨票、負值＝政黨票高於總統。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 民進黨總統得票率減不分區政黨票得票率（pp）。",
+                "values": v_sp_dpp,
+            },
+        ])
+        if has_tpp_pres:
+            lenses_list.append({
+                "id": "split_tpp",
+                "group": "split",
+                "name": "民眾黨 分票差（總統−政黨票）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-20.0, 20.0],
+                "ramp": ["#d97706", "#6b7280", "#e5e7eb", "#5eead4", "#0d9488"],
+                "note": "民眾黨總統得票率 − 民眾黨不分區政黨票得票率（百分點 pp）。正值＝總統高於政黨票、負值＝政黨票高於總統。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 民眾黨總統得票率減不分區政黨票得票率（pp）。",
+                "values": v_sp_tpp,
+            })
+        lenses_list.extend([
+            {
+                "id": "split_leg_kmt",
+                "group": "split",
+                "name": "國民黨 分票差（總統−區域立委）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-30.0, 30.0],
+                "ramp": ["#b554c7", "#52627a", "#e5e7eb", "#60a5fa", "#1d4ed8"],
+                "note": "國民黨總統得票率 − 國民黨區域立委得票率（pp）；斜線標示國民黨未提名區域立委之選區。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 國民黨總統得票率減區域立委得票率（pp）。",
+                "values": v_sp_leg_kmt,
+            },
+            {
+                "id": "split_leg_dpp",
+                "group": "split",
+                "name": "民進黨 分票差（總統−區域立委）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-30.0, 30.0],
+                "ramp": ["#d97706", "#6b7280", "#e5e7eb", "#6ee7b7", "#059669"],
+                "note": "民進黨總統得票率 − 民進黨區域立委得票率（pp）；斜線標示民進黨未提名區域立委之選區。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 民進黨總統得票率減區域立委得票率（pp）。",
+                "values": v_sp_leg_dpp,
+            },
+        ])
+    else:
+        lenses_list.extend([
+            {
+                "id": "council_winner",
+                "group": "council",
+                "name": "議員最高票政黨",
+                "icon": "l-council",
+                "emoji": "📜",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(categories) - 1],
+                "ramp": cat_ramp,
+                "categories": categories,
+                "note": "彙整各鄉鎮市區所有投開票所之議員候選人得票（含原住民選區），深淺代表領先強度。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 縣市議員選舉各政黨合計最高票政黨（深淺代表領先差距）。",
+                "values": v_c_win,
+            },
+            {
+                "id": "council_dist_winner",
+                "group": "council",
+                "name": "議員選區版圖（按選區強度）",
+                "icon": "l-council",
+                "emoji": "🏛️",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(categories) - 1],
+                "ramp": cat_ramp,
+                "categories": categories,
+                "note": f"以 {year} 年一般議員選區（T1）為單元彙總各政黨得票，色相＝最高票政黨、深淺＝該選區領先強度（淺＝激戰、深＝鐵票區）。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"按 {year} 一般議員選區彙總之最高票政黨與領先強度。",
+                "values": v_cd_win,
+            },
+            {
+                "id": "council_turnout",
+                "group": "council",
+                "name": "議員投票率",
+                "icon": "l-turnout",
+                "emoji": "🗳️",
+                "unit": "",
+                "format": "pct",
+                "scale": "linear",
+                "domain": [0.45, 0.8],
+                "ramp": ["#263238", "#3b6e8c", "#5ea8a7", "#c7e9b4"],
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 縣市議員選舉投票率（投票數 ÷ 選舉人數）。",
+                "values": v_c_turn,
+            },
+            {
+                "id": "council_ind_share",
+                "group": "council",
+                "name": "無黨籍議員得票率",
+                "icon": "l-council",
+                "emoji": "⚪",
+                "unit": "",
+                "format": "pct",
+                "scale": "linear",
+                "domain": [0.0, 0.7],
+                "ramp": ["#1e293b", "#64748b", "#cbd5e1", "#f8fafc"],
+                "note": "無黨籍（未經政黨推薦）議員候選人合計得票 ÷ 該區議員有效票；反映地方派系與非政黨經營勢力。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 無黨籍議員候選人合計得票率。",
+                "values": v_c_ind,
+            },
+            {
+                "id": "council_third_share",
+                "group": "council",
+                "name": "第三勢力議員得票率",
+                "icon": "l-council",
+                "emoji": "🌀",
+                "unit": "",
+                "format": "pct",
+                "scale": "linear",
+                "domain": [0.0, 0.35],
+                "ramp": ["#1a2433", "#1e6070", "#22c1c3", "#f0b429"],
+                "note": "除國民黨、民進黨與無黨籍以外之所有政黨（民眾黨、時代力量、親民黨、勞動黨、新黨、社民黨、台聯、基進、綠黨、小歐盟等）議員合計得票率。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"各鄉鎮市區 {year} 第三勢力政黨議員候選人合計得票率。",
+                "values": v_c_third,
+            },
+            {
+                "id": "split_bivar",
+                "group": "split",
+                "name": "分裂投票 2×2 結構",
+                "icon": "l-split",
+                "emoji": "🔀",
+                "unit": "",
+                "format": "category",
+                "scale": "linear",
+                "domain": [0, len(bivar_cats) - 1],
+                "ramp": bivar_ramp,
+                "categories": bivar_cats,
+                "note": "2×2 雙變量對照：同時比較縣市長最高票與議員最高票政黨（橘＝市長藍×議員非藍、紫＝市長綠×議員非綠）。屬區位推論，非個人分票。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 縣市長與議員最高票政黨之 2×2 雙變量結構（標示分裂投票區）。",
+                "values": v_sp_biv,
+            },
+            {
+                "id": "split_kmt",
+                "group": "split",
+                "name": "國民黨 分票差（長−議）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-30.0, 30.0],
+                "ramp": ["#b554c7", "#52627a", "#e5e7eb", "#60a5fa", "#1d4ed8"],
+                "note": "國民黨縣市長得票率 − 國民黨議員得票率（百分點）。正值＝市長高於議員，負值＝議員高於市長；斜線標示議員未提名或單人提名區。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 國民黨在各區的縣市長得票率減議員得票率（單位：百分點 pp）。",
+                "values": v_sp_kmt,
+            },
+            {
+                "id": "split_dpp",
+                "group": "split",
+                "name": "民進黨 分票差（長−議）",
+                "icon": "l-split",
+                "emoji": "📊",
+                "unit": "pp",
+                "format": "float",
+                "scale": "linear",
+                "domain": [-30.0, 30.0],
+                "ramp": ["#d97706", "#6b7280", "#e5e7eb", "#6ee7b7", "#059669"],
+                "note": "民進黨縣市長得票率 − 民進黨議員得票率（百分點）。正值＝市長高於議員，負值＝議員高於市長；斜線標示議員未提名或單人提名區。",
+                "higher_is": "neutral",
+                "source": source_id,
+                "description": f"{year} 民進黨在各區的縣市長得票率減議員得票率（單位：百分點 pp）。",
+                "values": v_sp_dpp,
+            },
+        ])
+
     if prev_towns and prev_year:
         flip_cats = [
-            {"id": "kmt_to_dpp", "name": f"翻盤：藍 → 綠", "color": "#10b981"},
-            {"id": "dpp_to_kmt", "name": f"翻盤：綠 → 藍", "color": "#2563eb"},
+            {"id": "kmt_to_dpp", "name": "翻盤：藍 → 綠", "color": "#10b981"},
+            {"id": "dpp_to_kmt", "name": "翻盤：綠 → 藍", "color": "#2563eb"},
             {"id": "hold_kmt", "name": "維持：藍", "color": "#6b8cc7"},
             {"id": "hold_dpp", "name": "維持：綠", "color": "#5da882"},
             {"id": "other_shift", "name": "其他變動／無黨", "color": "#c084fc"},
@@ -735,7 +1113,7 @@ def _build_township_lenses(
             {
                 "id": "swing_mayor_flip",
                 "group": "swing",
-                "name": f"市長板塊翻盤（{prev_year}→{year}）",
+                "name": f"{p_label}板塊翻盤（{prev_year}→{year}）",
                 "icon": "l-split",
                 "emoji": "🔄",
                 "unit": "",
@@ -744,16 +1122,16 @@ def _build_township_lenses(
                 "domain": [0, len(flip_cats) - 1],
                 "ramp": [c["color"] for c in flip_cats],
                 "categories": flip_cats,
-                "note": f"對照 368 鄉鎮市區 {prev_year} 與 {year} 縣市長最高票政黨變化（亮綠＝藍轉綠、亮藍＝綠轉藍）。",
+                "note": f"對照 368 鄉鎮市區 {prev_year} 與 {year} {p_label}最高票政黨變化（亮綠＝藍轉綠、亮藍＝綠轉藍）。",
                 "higher_is": "neutral",
                 "source": source_id,
-                "description": f"各鄉鎮市區 {prev_year} 至 {year} 縣市長最高票政黨翻盤與維持狀況。",
+                "description": f"各鄉鎮市區 {prev_year} 至 {year} {p_label}最高票政黨翻盤與維持狀況。",
                 "values": v_sw_flip,
             },
             {
                 "id": "swing_kmt",
                 "group": "swing",
-                "name": f"國民黨 市長消長（{year}−{prev_year}）",
+                "name": f"國民黨 {p_label}消長（{year}−{prev_year}）",
                 "icon": "l-margin",
                 "emoji": "📈",
                 "unit": "pp",
@@ -761,16 +1139,16 @@ def _build_township_lenses(
                 "scale": "linear",
                 "domain": [-25.0, 25.0],
                 "ramp": ["#ef4444", "#9ca3af", "#e5e7eb", "#60a5fa", "#1d4ed8"],
-                "note": f"國民黨 {year} 縣市長得票率減去 {prev_year} 得票率（百分點 pp）；正值＝成長、負值＝下滑。",
+                "note": f"國民黨 {year} {p_label}得票率減去 {prev_year} 得票率（百分點 pp）；正值＝成長、負值＝下滑。",
                 "higher_is": "neutral",
                 "source": source_id,
-                "description": f"各鄉鎮市區國民黨縣市長得票率跨屆變化（{year} − {prev_year}，pp）。",
+                "description": f"各鄉鎮市區國民黨{p_label}得票率跨屆變化（{year} − {prev_year}，pp）。",
                 "values": v_sw_kmt,
             },
             {
                 "id": "swing_dpp",
                 "group": "swing",
-                "name": f"民進黨 市長消長（{year}−{prev_year}）",
+                "name": f"民進黨 {p_label}消長（{year}−{prev_year}）",
                 "icon": "l-margin",
                 "emoji": "📈",
                 "unit": "pp",
@@ -778,16 +1156,17 @@ def _build_township_lenses(
                 "scale": "linear",
                 "domain": [-25.0, 25.0],
                 "ramp": ["#ef4444", "#9ca3af", "#e5e7eb", "#34d399", "#059669"],
-                "note": f"民進黨 {year} 縣市長得票率減去 {prev_year} 得票率（百分點 pp）；正值＝成長、負值＝下滑。",
+                "note": f"民進黨 {year} {p_label}得票率減去 {prev_year} 得票率（百分點 pp）；正值＝成長、負值＝下滑。",
                 "higher_is": "neutral",
                 "source": source_id,
-                "description": f"各鄉鎮市區民進黨縣市長得票率跨屆變化（{year} − {prev_year}，pp）。",
+                "description": f"各鄉鎮市區民進黨{p_label}得票率跨屆變化（{year} − {prev_year}，pp）。",
                 "values": v_sw_dpp,
             },
         ])
 
     return {
         "year": year,
+        "kind": kind,
         "prev_year": prev_year,
         "vintage": cec_payload.get("vintage") or str(year),
         "groups": groups,
@@ -801,9 +1180,11 @@ def _build_village_election(year: int, cec_payload: dict, extra_parties: dict[st
 
     villages_m: dict[str, dict] = defaultdict(lambda: {"by_party": Counter(), "valid": 0, "ballots": 0, "electorate": 0, "stations": 0})
     villages_c: dict[str, dict] = defaultdict(lambda: {"by_party": Counter(), "valid": 0, "ballots": 0, "electorate": 0})
-    # Per-village polling-station breakdown: vkey -> station_no -> {m, mv, c, cv}
+    villages_pr: dict[str, dict] = defaultdict(lambda: {"by_party": Counter(), "valid": 0, "ballots": 0, "electorate": 0})
+    # Per-village polling-station breakdown: vkey -> station_no -> {m, mv, c, cv, pr?, prv?}
     v_stations: dict[str, dict[str, dict]] = defaultdict(dict)
     multi_stations: dict[tuple[str, str], dict] = {}
+    is_nat = year in NATIONAL_YEARS
 
     for county, m in cec["mayors"].items():
         pids = [_party_id(c["party"], extra_parties) for c in m["candidates"]]
@@ -874,22 +1255,49 @@ def _build_village_election(year: int, cec_payload: dict, extra_parties: dict[st
                             if v:
                                 crec["by_party"][pid] += v
 
+    if is_nat:
+        for county, pm in (cec.get("pr") or {}).items():
+            pids = [_party_id(c["party"], extra_parties) for c in pm["candidates"]]
+            for st in pm["stations"]:
+                v_codes = st["villages"]
+                if len(v_codes) == 1:
+                    vkey = f"{county}{st['d']}{v_codes[0]}"
+                    rec = villages_pr[vkey]
+                    rec["valid"] += st["valid"] or 0
+                    rec["ballots"] += st["ballots"] or 0
+                    rec["electorate"] += st["electorate"] or 0
+                    srec = v_stations[vkey].get(st["station"])
+                    if srec is not None:
+                        srec["prv"] = (srec.get("prv") or 0) + (st["valid"] or 0)
+                        if "pr" not in srec:
+                            srec["pr"] = Counter()
+                    for pid, v in zip(pids, st["votes"]):
+                        if v:
+                            rec["by_party"][pid] += v
+                            if srec is not None:
+                                srec["pr"][pid] += v
+
     villages_out: dict[str, dict] = {}
-    for vkey in sorted(set(villages_m) | set(villages_c)):
+    for vkey in sorted(set(villages_m) | set(villages_c) | set(villages_pr)):
         meta = areas_v.get(vkey) or {}
         mr = villages_m.get(vkey)
         cr = villages_c.get(vkey)
+        prr = villages_pr.get(vkey) if is_nat else None
         st_rows = []
         for sno in sorted(v_stations.get(vkey) or {}):
             sr = v_stations[vkey][sno]
-            st_rows.append({
+            row = {
                 "no": sr["no"],
                 "mv": sr["mv"],
                 "m": sr["m"],
                 "cv": sr["cv"],
                 "c": dict(sr["c"]),
-            })
-        villages_out[vkey] = {
+            }
+            if is_nat and "pr" in sr:
+                row["prv"] = sr.get("prv") or 0
+                row["pr"] = dict(sr["pr"])
+            st_rows.append(row)
+        v_entry = {
             "name": meta.get("name"),
             "m": {
                 "valid": mr["valid"],
@@ -905,6 +1313,14 @@ def _build_village_election(year: int, cec_payload: dict, extra_parties: dict[st
             } if cr else None,
             "s": st_rows,
         }
+        if is_nat:
+            v_entry["pr"] = {
+                "valid": prr["valid"],
+                "ballots": prr["ballots"],
+                "electorate": prr["electorate"],
+                "by_party": dict(prr["by_party"]),
+            } if prr else None
+        villages_out[vkey] = v_entry
 
     multi_out = []
     for _, item in sorted(multi_stations.items()):
@@ -914,6 +1330,7 @@ def _build_village_election(year: int, cec_payload: dict, extra_parties: dict[st
     return {
         "version": 1,
         "year": year,
+        "kind": "national" if is_nat else "local",
         "vintage": cec_payload.get("vintage"),
         "sources": [source_id],
         "note": "單一村里對應投開票所直接加總；跨多村里共設之投開票所不拆分估算，另列於 multi_village_stations。",
@@ -926,25 +1343,40 @@ def build() -> None:
     world = load_interim("_world")
     cec_2026_payload = load_interim_payload("cec_2026")
     cec_hist_payload = load_interim_payload("cec_history")
+    cec_nat_payload = load_interim_payload("cec_national")
     ris = load_interim("ris_population")
 
     hist_years = cec_hist_payload["data"]["years"]
+    nat_years = cec_nat_payload["data"]["years"]
     year_inputs: list[tuple[int, dict, str]] = []
-    for y in (2014, 2018, 2022):
-        yd = hist_years[str(y)]
-        payload = {
-            "vintage": yd["vintage"],
-            "files": cec_hist_payload.get("files") or ["votedata.zip"],
-            "data": {**yd, "retrieved": cec_hist_payload["data"].get("retrieved")},
-        }
-        year_inputs.append((y, payload, "cec_history"))
-    year_inputs.append((2026, cec_2026_payload, "cec_2026"))
+    for y in YEARS:
+        if y == 2026:
+            year_inputs.append((2026, cec_2026_payload, "cec_2026"))
+        elif y in NATIONAL_YEARS:
+            yd = nat_years[str(y)]
+            payload = {
+                "vintage": yd["vintage"],
+                "files": cec_nat_payload.get("files") or ["votedata.zip"],
+                "data": {**yd, "retrieved": cec_nat_payload["data"].get("retrieved")},
+            }
+            year_inputs.append((y, payload, "cec_national"))
+        else:
+            yd = hist_years[str(y)]
+            payload = {
+                "vintage": yd["vintage"],
+                "files": cec_hist_payload.get("files") or ["votedata.zip"],
+                "data": {**yd, "retrieved": cec_hist_payload["data"].get("retrieved")},
+            }
+            year_inputs.append((y, payload, "cec_history"))
 
-    prev_election_doc: dict | None = None
-    prev_year: int | None = None
+    # Track previous election of the SAME kind (local->local, national->national) for Swing lenses
+    prev_by_kind: dict[str, tuple[int, dict]] = {}
     years_index: list[dict] = []
 
     for year, payload, source_id in year_inputs:
+        kind = "national" if year in NATIONAL_YEARS else "local"
+        prev_year, prev_election_doc = prev_by_kind.get(kind, (None, None))
+
         election_doc, extra_parties, _ = _build_county_election(year, payload, ris, source_id, prev_year=prev_year)
         lenses_doc = _build_township_lenses(
             year, world, payload, extra_parties, election_doc, source_id, prev_election_doc=prev_election_doc,
@@ -962,6 +1394,8 @@ def build() -> None:
 
         years_index.append({
             "year": year,
+            "kind": kind,
+            "label": f"{year} {'總統' if kind == 'national' else '地方'}",
             "prev_year": prev_year,
             "date": election_doc.get("date"),
             "vintage": election_doc.get("vintage"),
@@ -971,11 +1405,10 @@ def build() -> None:
             "villages": len(villages_doc["villages"]),
         })
         print(
-            f"    [{year}] {len(election_doc['mayors'])} counties, {len(election_doc['parties'])} parties, "
+            f"    [{year} {kind}] {len(election_doc['mayors'])} counties, {len(election_doc['parties'])} parties, "
             f"{len(lenses_doc['lenses'])} lenses, {len(villages_doc['villages'])} villages"
         )
-        prev_election_doc = election_doc
-        prev_year = year
+        prev_by_kind[kind] = (year, election_doc)
 
     write_web("election_years.json", {
         "version": 1,
