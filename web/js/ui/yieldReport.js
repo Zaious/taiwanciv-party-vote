@@ -178,6 +178,46 @@ export function buildReport(key, { nation, states, cities, lenses, lensVintage }
 }
 
 function reportPopulation(rep, n, st, metros) {
+  const el = n.electorate;
+  const pop = n.population;
+  const elYr = n.electorate_year || "";
+  const popYr = n.population_year || "";
+  if (fin(el) && el > 0) {
+    rep.def = { ...rep.def, name: "選舉人數 / 總人口" };
+    rep.total = el;
+    rep.totalText = fin(pop) && pop > 0 ? `${compact(el)} / ${compact(pop)}` : compact(el);
+    rep.definition = `${elYr ? `${elYr} 年` : ""}具投票權之選舉人數（公民數）與${popYr ? ` ${popYr} 年底` : ""}戶籍總人口對照。`;
+    rep.source = `中選會選舉人數（${elYr || "當屆"}）· 內政部戶籍人口（${popYr || "2025"} 年底）`;
+    const share = ratio(el, pop);
+    rep.context.push(`${elYr ? `${elYr} ` : ""}選舉人數 ${int(el)} 人${share != null ? `（占總人口 ${pct(share)}）` : ""}`);
+    if (fin(pop) && pop > 0) rep.context.push(`${popYr ? `${popYr} 年底` : ""}戶籍總人口 ${int(pop)} 人`);
+  }
+
+  const hasEl = st.some((r) => fin(r.o.electorate));
+  if (hasEl) {
+    rep.boards.modes = [
+      {
+        id: "abs",
+        label: "選舉人數最多",
+        hint: `依 ${elYr || "當屆"} 各縣市具投票權選舉人數排序（括號／副標為戶籍總人口）。`,
+        states: rank(st, (o) => o.electorate, {
+          subOf: (o) => (fin(o.population) ? `總人口 ${count3(o.population)}` : ""),
+        }),
+        metros: [],
+      },
+      {
+        id: "rel",
+        label: "戶籍人口最多",
+        hint: `依 ${popYr || "2025"} 年底各縣市戶籍總人口排序（副標為當屆選舉人數）。`,
+        states: rank(st, (o) => o.population, {
+          subOf: (o) => (fin(o.electorate) ? `選舉人 ${count3(o.electorate)}` : ""),
+        }),
+        metros: [],
+      },
+    ];
+    return;
+  }
+
   const yrs = Array.isArray(n.growth_years) && n.growth_years.length === 2 ? n.growth_years : null;
   const since = yrs ? `自 ${yrs[0]} 年以來` : "";
   if (fin(n.growth)) rep.context.push(`${since}人口變化 ${signedPct(n.growth)} · ${growthSourceName()}`);
@@ -376,11 +416,7 @@ export function initYieldReports(opts) {
   const data = { nation: opts.nation, states: opts.states, cities: opts.cities, lenses: opts.lenses, lensVintage: opts.lensVintage };
   if (opts.sources) useSources(opts.sources); // optional: names the population-change source from sources.json
   const cityById = new Map((opts.cities || []).map((c) => [String(c.id), c]));
-  const cache = new Map();
-  const build = (key) => {
-    if (!cache.has(key)) cache.set(key, buildReport(key, data));
-    return cache.get(key);
-  };
+  const build = (key) => buildReport(key, data);
   let current = null; // {key, btn, rep}
   let tab = opts.states?.length ? "states" : "metros"; // remembered across reports
   let mode = "abs";

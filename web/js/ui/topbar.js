@@ -35,13 +35,15 @@ export function updateTurn(rawElection, nation) {
   el.innerHTML = `回合 <b>${esc(yr)}</b> · ${kindLabel}`;
   el.title = `${rawElection.vintage || `${yr} ${kindLabel}`}${elStr}`;
 
-  // Sync topbar population pill with the selected election year's registered population (+ electorate in tooltip)
+  // Sync topbar population pill with the selected election year's electorate (with total registered population in tooltip)
   const popBtn = document.querySelector('#yields button[data-report="population"]');
-  if (popBtn && popTotal) {
+  if (popBtn && (electorate || popTotal)) {
     const valSpan = popBtn.querySelectorAll("span")[1];
-    const fmt = `${Math.round(popTotal / 1e4).toLocaleString("zh-TW")}萬`;
+    const shown = electorate || popTotal;
+    const fmt = `${Math.round(shown / 1e4).toLocaleString("zh-TW")}萬`;
     if (valSpan) valSpan.textContent = fmt;
-    const tip = `${popYear} 年底戶籍人口：${popTotal.toLocaleString("zh-TW")} 人${electorate ? `｜${yr} 選舉人數：${electorate.toLocaleString("zh-TW")} 人` : ""}。點擊查看報告。`;
+    const shareStr = electorate && popTotal ? `（占總人口 ${((electorate / popTotal) * 100).toFixed(1)}%）` : "";
+    const tip = `${yr} 選舉人數：${electorate.toLocaleString("zh-TW")} 人${popTotal ? ` / ${popYear} 年底戶籍總人口：${popTotal.toLocaleString("zh-TW")} 人${shareStr}` : ""}。點擊查看各縣市明細。`;
     popBtn.title = tip;
     popBtn.setAttribute("aria-label", tip);
   }

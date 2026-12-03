@@ -938,6 +938,32 @@ async function main() {
     });
   }
 
+  function syncDemographics(re) {
+    if (!re) return;
+    const popByCounty = re.population_by_county || {};
+    const mayorsMap = re.mayors || {};
+    const fipsByStateIdx = w.raw.states.map((s) => s.fips);
+    for (const c of cities) {
+      const fips = fipsByStateIdx[c.state];
+      const el = fips ? mayorsMap[fips]?.electorate : null;
+      const pop = fips ? popByCounty[fips] : null;
+      if (el) c.pop = el;
+      else if (pop) c.pop = pop;
+    }
+    if (states) {
+      for (const s of states) {
+        if (popByCounty[s.fips]) s.population = popByCounty[s.fips];
+        if (mayorsMap[s.fips]?.electorate) s.electorate = mayorsMap[s.fips].electorate;
+      }
+    }
+    if (nation?.nation) {
+      if (re.population_total) nation.nation.population = re.population_total;
+      nation.nation.population_year = re.population_year || nation.year || 2025;
+      nation.nation.electorate = re.electorate_total || Object.values(mayorsMap).reduce((a, m) => a + (m.electorate || 0), 0);
+      nation.nation.electorate_year = re.year;
+    }
+  }
+
   async function setYear(year, { fromHash = false } = {}) {
     const target = Number(year);
     if (!availableYears.includes(target) || target === state.year) return;
@@ -971,20 +997,7 @@ async function main() {
       const ry = Number(state.compareMode.slice(5));
       await loadYearBundle(ry);
     }
-    // Sync 22 county banner populations to the selected election year's registered population.
-    const popByCounty = rawElection.population_by_county;
-    if (popByCounty) {
-      const fipsByStateIdx = w.raw.states.map((s) => s.fips);
-      for (const c of cities) {
-        const fips = fipsByStateIdx[c.state];
-        if (fips && popByCounty[fips]) c.pop = popByCounty[fips];
-      }
-      if (states) {
-        for (const s of states) {
-          if (popByCounty[s.fips]) s.population = popByCounty[s.fips];
-        }
-      }
-    }
+    syncDemographics(rawElection);
     syncCompareLabels();
     renderYearBar();
     updateTurn(rawElection, nation);
@@ -1963,6 +1976,7 @@ async function main() {
     get: () => (state.alliance.length >= 2 ? state.alliance.join(",") : null),
     set: (v) => setElectionView({ alliance: v ? v.split(",").filter(Boolean) : [] }),
   });
+  syncDemographics(rawElection);
   renderTopbar(nation);
   updateTurn(rawElection, nation);
   renderYearBar();
