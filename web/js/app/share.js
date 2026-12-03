@@ -135,9 +135,22 @@ export function composeImage(info, { height = IMG_H } = {}) {
   ctx.fill();
   ctx.beginPath();
   ctx.arc(ex, cy, 24.5, 0, Math.PI * 2);
-  ctx.fillStyle = "#2a4d8f";
+  ctx.fillStyle = "#141f2d";
   ctx.fill();
-  star(ctx, ex, cy + 1, 14, 6, "#f8f0d8");
+  for (const [deg, col] of [[0, "#2b6be6"], [120, "#2bb673"], [240, "#26c6da"]]) {
+    ctx.save();
+    ctx.translate(ex, cy);
+    ctx.rotate((deg * Math.PI) / 180);
+    ctx.beginPath();
+    ctx.moveTo(0, -18.5);
+    ctx.lineTo(6.4, -4.1);
+    ctx.lineTo(0, -6.9);
+    ctx.lineTo(-6.4, -4.1);
+    ctx.closePath();
+    ctx.fillStyle = col;
+    ctx.fill();
+    ctx.restore();
+  }
 
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ecd08e";
@@ -147,7 +160,7 @@ export function composeImage(info, { height = IMG_H } = {}) {
   spaced(ctx, 0);
   ctx.fillStyle = "#b9ab88";
   ctx.font = `17px ${SERIF}`; // upright: Chinese faces have no italic
-  ctx.fillText("2026 地方選舉政黨版圖｜中選會公開資料", 114, cy + 28);
+  ctx.fillText("2014–2026 七屆選舉政黨版圖｜中選會公開資料", 114, cy + 28);
 
   // Lens + legend ramp / categories
   const mx = 640;
