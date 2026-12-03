@@ -50,6 +50,11 @@
   </header>
 
   <canvas id="map" role="img" aria-label="臺灣六角格地圖"></canvas>
+  <canvas id="map-right" class="map-right" hidden role="img" aria-label="右圖：縣市議員最高票政黨"></canvas>
+  <div id="compare-labels" class="compare-labels" hidden>
+    <span class="cmp-badge cmp-left">左：縣市長最高票政黨</span>
+    <span class="cmp-badge cmp-right">右：縣市議員最高票政黨</span>
+  </div>
 
   <div id="tooltip" class="tooltip" hidden></div>
   <aside id="city-panel" class="panel" hidden role="region" aria-label="詳細資料"></aside>
@@ -62,6 +67,7 @@
       <div id="lens-quick" class="lens-quick"></div>
       <button id="btn-lenses" class="lens-btn lens-more" aria-haspopup="dialog" aria-expanded="false" aria-controls="lens-picker"></button>
       <button id="btn-blend" class="lens-btn blend-toggle active" aria-pressed="true" title="開：以半透明色疊加在 Civ 地形上；關：實心純色">透視地形</button>
+      <button id="btn-compare" class="lens-btn compare-toggle" aria-pressed="false" title="左右對照：左圖縣市長最高票政黨 vs 右圖議員最高票政黨（同步縮放平移）">左右對照</button>
     </div>
   </div>
 

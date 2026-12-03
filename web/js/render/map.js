@@ -131,6 +131,63 @@ function getTerrainBackdrop(w) {
   return cv;
 }
 
+// Subtle diagonal hatch pattern to flag townships where the target party has no or under-nominated council candidates.
+let hatchPatternCache = null;
+function getHatchPattern(ctx) {
+  if (hatchPatternCache) return hatchPatternCache;
+  const p = document.createElement("canvas");
+  p.width = p.height = 10;
+  const c = p.getContext("2d");
+  c.strokeStyle = "rgba(255,235,170,0.48)";
+  c.lineWidth = 1.4;
+  c.beginPath();
+  c.moveTo(0, 10); c.lineTo(10, 0);
+  c.moveTo(-5, 5); c.lineTo(5, -5);
+  c.moveTo(5, 15); c.lineTo(15, 5);
+  c.stroke();
+  hatchPatternCache = ctx.createPattern(p, "repeat");
+  return hatchPatternCache;
+}
+
+function drawNominationHatch(ctx, cells, w, opts, K, s) {
+  const lid = opts.lens?.id;
+  if (lid !== "split_kmt" && lid !== "split_dpp") return;
+  const nomMap = opts.rawElection?.council_nomination;
+  if (!nomMap) return;
+  const pid = lid === "split_kmt" ? "kmt" : "dpp";
+  const { grid } = w;
+  const { owner, county: cellCounty, counties } = w.raw;
+  const pat = getHatchPattern(ctx);
+  if (!pat) return;
+  ctx.save();
+  ctx.beginPath();
+  let any = false;
+  for (const i of cells) {
+    if (w.water[i] || owner[i] < 0) continue;
+    const ci = cellCounty[i];
+    if (ci < 0 || !counties[ci]) continue;
+    const nom = nomMap[counties[ci].geoid];
+    if (!nom) continue;
+    const n = nom.n?.[pid] || 0;
+    const seats = nom.seats || 0;
+    if (n === 0 || (n === 1 && seats >= 4)) {
+      const x = grid.cx(i), y = grid.cy(i);
+      ctx.moveTo(x + K[0][0], y + K[0][1]);
+      for (let k = 1; k < 6; k++) ctx.lineTo(x + K[k][0], y + K[k][1]);
+      ctx.closePath();
+      any = true;
+    }
+  }
+  if (any) {
+    if (typeof pat.setTransform === "function") {
+      pat.setTransform(new DOMMatrix().scale(1 / s, 1 / s));
+    }
+    ctx.fillStyle = pat;
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 export function drawStatic(ctx, vp, w, opts) {
   const { grid } = w;
   const { s, dpr } = vp;
@@ -258,6 +315,7 @@ export function drawStatic(ctx, vp, w, opts) {
   upTo(Z.GLYPHS);
   if (!opts.lens && !useBackdrop && Rpx > GLYPHS_MIN_RPX) drawTerrainGlyphs(ctx, cells, w, { Rpx, s, lod });
   if (villageActive) opts.villages.draw(ctx, vp, opts);
+  drawNominationHatch(ctx, cells, w, opts, K, s);
   lap("glyphs");
 
   // 5. Rivers and borders, clipped to the world rectangle.

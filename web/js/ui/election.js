@@ -98,7 +98,18 @@ export function resolveElection(raw, { campMode = false, alliance = [], states =
   };
 }
 
-/** Dynamically update township election lenses (mayor_winner, mayor_margin, council_winner) for camp/alliance. */
+/** Check whether a party is unnominated or under-nominated in a township's general (T1) council district. */
+export function nominationStatus(rawElection, geoid, pid) {
+  const nom = rawElection?.council_nomination?.[geoid];
+  if (!nom || !pid) return null;
+  const n = nom.n?.[pid] || 0;
+  const seats = nom.seats || 0;
+  if (n === 0) return { level: "none", n, seats, text: "該議員選區未提名（分票差會失真）" };
+  if (n === 1 && seats >= 4) return { level: "low", n, seats, text: `該議員選區僅提名 1 席／應選 ${seats} 席（分票差可能偏高）` };
+  return null;
+}
+
+/** Dynamically update township election lenses (mayor/council/split) for camp/alliance. */
 export function applyElectionToLenses(lensFile, rawElection, w, { campMode = false, alliance = [] } = {}) {
   if (!lensFile?.lenses || !rawElection?.townships) return;
   const baseIdx = partyIndex(rawElection);
@@ -130,6 +141,7 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     }
     return [...out.entries()].sort((a, b) => b[1] - a[1]);
   };
+  const foldObj = (counts) => Object.fromEntries(fold(counts));
 
   const { owner, county: cellCounty, counties } = w.raw;
   const n = owner.length;
@@ -137,6 +149,9 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
   const lMayorWin = lensFile.lenses.find((l) => l.id === "mayor_winner");
   const lMayorMargin = lensFile.lenses.find((l) => l.id === "mayor_margin");
   const lCouncilWin = lensFile.lenses.find((l) => l.id === "council_winner");
+  const lSplitBiv = lensFile.lenses.find((l) => l.id === "split_bivar");
+  const lSplitKmt = lensFile.lenses.find((l) => l.id === "split_kmt");
+  const lSplitDpp = lensFile.lenses.find((l) => l.id === "split_dpp");
 
   const modeLabel = [
     campMode ? "陣營版" : "嚴格版",
@@ -146,6 +161,12 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
   const vMW = lMayorWin ? new Array(n).fill(null) : null;
   const vMM = lMayorMargin ? new Array(n).fill(null) : null;
   const vCW = lCouncilWin ? new Array(n).fill(null) : null;
+  const vSB = lSplitBiv ? new Array(n).fill(null) : null;
+  const vSK = lSplitKmt ? new Array(n).fill(null) : null;
+  const vSD = lSplitDpp ? new Array(n).fill(null) : null;
+
+  const kmtKey = allySet.size >= 2 && allySet.has("kmt") ? "ally" : "kmt";
+  const dppKey = allySet.size >= 2 && allySet.has("dpp") ? "ally" : "dpp";
 
   for (let i = 0; i < n; i++) {
     if (owner[i] < 0) continue;
@@ -153,21 +174,30 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     if (ci < 0 || !counties[ci]) continue;
     const tr = towns[counties[ci].geoid];
     if (!tr) continue;
-    if (vMW || vMM) {
-      const mSorted = fold(campMode && tr.mc ? tr.mc : tr.m);
-      if (mSorted.length && mSorted[0][1] > 0) {
-        if (vMW) vMW[i] = catIdx.has(mSorted[0][0]) ? catIdx.get(mSorted[0][0]) : otherIdx;
-        if (vMM && tr.mv > 0) {
-          const second = mSorted[1]?.[1] || 0;
-          vMM[i] = Math.round(((mSorted[0][1] - second) / tr.mv) * 10000) / 10000;
-        }
+    const mRaw = campMode && tr.mc ? tr.mc : tr.m;
+    const cRaw = campMode && tr.cc ? tr.cc : tr.c;
+    const mSorted = fold(mRaw);
+    const cSorted = fold(cRaw);
+    if (mSorted.length && mSorted[0][1] > 0) {
+      if (vMW) vMW[i] = catIdx.has(mSorted[0][0]) ? catIdx.get(mSorted[0][0]) : otherIdx;
+      if (vMM && tr.mv > 0) {
+        const second = mSorted[1]?.[1] || 0;
+        vMM[i] = Math.round(((mSorted[0][1] - second) / tr.mv) * 10000) / 10000;
       }
     }
-    if (vCW) {
-      const cSorted = fold(campMode && tr.cc ? tr.cc : tr.c);
-      if (cSorted.length && cSorted[0][1] > 0) {
-        vCW[i] = catIdx.has(cSorted[0][0]) ? catIdx.get(cSorted[0][0]) : otherIdx;
-      }
+    if (vCW && cSorted.length && cSorted[0][1] > 0) {
+      vCW[i] = catIdx.has(cSorted[0][0]) ? catIdx.get(cSorted[0][0]) : otherIdx;
+    }
+    if (vSB && mSorted.length && cSorted.length) {
+      const mw = mSorted[0][0], cw = cSorted[0][0];
+      if (mw === kmtKey) vSB[i] = cw === kmtKey ? 0 : 1;
+      else if (mw === dppKey) vSB[i] = cw === dppKey ? 3 : 2;
+      else vSB[i] = 4;
+    }
+    if ((vSK || vSD) && tr.mv > 0 && tr.cv > 0) {
+      const mObj = foldObj(mRaw), cObj = foldObj(cRaw);
+      if (vSK) vSK[i] = Math.round((((mObj[kmtKey] || 0) / tr.mv) - ((cObj[kmtKey] || 0) / tr.cv)) * 10000) / 100;
+      if (vSD) vSD[i] = Math.round((((mObj[dppKey] || 0) / tr.mv) - ((cObj[dppKey] || 0) / tr.cv)) * 10000) / 100;
     }
   }
 
@@ -178,9 +208,7 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     lMayorWin.values = vMW;
     lMayorWin.note = `依各鄉鎮市區之縣市長候選人得票數彙總（目前：${modeLabel}）。`;
   }
-  if (lMayorMargin) {
-    lMayorMargin.values = vMM;
-  }
+  if (lMayorMargin) lMayorMargin.values = vMM;
   if (lCouncilWin) {
     lCouncilWin.categories = cats;
     lCouncilWin.ramp = ramp;
@@ -188,6 +216,9 @@ export function applyElectionToLenses(lensFile, rawElection, w, { campMode = fal
     lCouncilWin.values = vCW;
     lCouncilWin.note = `彙整各鄉鎮市區所有投開票所之議員候選人得票（含原住民選區，目前：${modeLabel}）。`;
   }
+  if (lSplitBiv) lSplitBiv.values = vSB;
+  if (lSplitKmt) lSplitKmt.values = vSK;
+  if (lSplitDpp) lSplitDpp.values = vSD;
 }
 
 /** A stacked horizontal bar of {party: n}, largest first; `title` per segment. */

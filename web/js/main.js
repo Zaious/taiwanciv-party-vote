@@ -70,7 +70,7 @@ async function main() {
   let election = resolveElection(rawElection, { campMode: false, alliance: [], states });
   const w = prepareWorld(world, cities, { resources, election });
   const state = {
-    cities, lens: null, band: null, lensBlend: true, campMode: false, alliance: [],
+    cities, lens: null, band: null, lensBlend: true, compare: false, campMode: false, alliance: [],
     hoverCell: -1, selectedCity: null, selectedState: null, selectedVillage: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
@@ -91,6 +91,11 @@ async function main() {
 
   const canvas = document.getElementById("map");
   const ctx = canvas.getContext("2d");
+  const rightCanvas = document.getElementById("map-right");
+  const rightCtx = rightCanvas ? rightCanvas.getContext("2d") : null;
+  const compareLabels = document.getElementById("compare-labels");
+  const rightCache = { cv: document.createElement("canvas"), vp: null };
+  const rightCctx = rightCache.cv.getContext("2d");
   const cam = new Camera(world.width, world.height);
   let dpr = 1;
   let hits = [];
@@ -132,7 +137,7 @@ async function main() {
   }).join(";");
   const villageZoom = () => cam.scale * w.grid.R >= VILLAGE_MIN_RPX;
   const cacheKey = () =>
-    `${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
+    `${state.lens?.id ?? "terrain"}|${state.lensBlend ? 1 : 0}|${state.compare ? 1 : 0}|${state.campMode ? 1 : 0}|${state.alliance.join(",")}` +
     `|v${villageZoom() && villages.ready() ? 1 : 0}` +
     `|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
     `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
@@ -167,6 +172,22 @@ async function main() {
     cache.hits = { resources: hitsOut.resources || [] };
     cache.vp = vp;
     cache.key = cacheKey();
+    if (state.compare && rightCanvas) {
+      const rightLens = lensById.get("council_winner") || null;
+      if (rightCache.cv.width !== W || rightCache.cv.height !== H) {
+        rightCache.cv.width = W;
+        rightCache.cv.height = H;
+      }
+      applyLens(w, rightLens, null, state.lensBlend);
+      drawStatic(rightCctx, vp, w, {
+        lens: rightLens, lensBlend: state.lensBlend, campMode: state.campMode, alliance: state.alliance,
+        rawElection, villages,
+        showResources: false, resourceFilter: null, selectedCity: null, hits: {},
+        layers: staticLayers, app,
+      });
+      applyLens(w, state.lens, state.band, state.lensBlend);
+      rightCache.vp = vp;
+    }
     record(perf.static, performance.now() - t0);
   }
 
@@ -255,6 +276,14 @@ async function main() {
     ctx.imageSmoothingEnabled = true;
     const [dx, dy] = cam.toScreen(vp.x0, vp.y0);
     ctx.drawImage(cache.cv, dx, dy, vp.cssW * k, vp.cssH * k);
+    if (state.compare && rightCtx && rightCache.vp) {
+      rightCtx.setTransform(1, 0, 0, 1, 0, 0);
+      rightCtx.fillStyle = OCEAN_BG;
+      rightCtx.fillRect(0, 0, rightCanvas.width, rightCanvas.height);
+      rightCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rightCtx.imageSmoothingEnabled = true;
+      rightCtx.drawImage(rightCache.cv, dx, dy, vp.cssW * k, vp.cssH * k);
+    }
 
     const s = cam.scale;
     ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * (cam.w / 2 - cam.x * s), dpr * (cam.h / 2 - cam.y * s));
@@ -377,9 +406,14 @@ async function main() {
 
   function resize() {
     dpr = window.devicePixelRatio || 1;
-    const cw = Math.max(1, innerWidth), ch = Math.max(1, innerHeight);
+    const cw = Math.max(1, state.compare ? Math.floor(innerWidth / 2) : innerWidth);
+    const ch = Math.max(1, innerHeight);
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
+    if (rightCanvas) {
+      rightCanvas.width = Math.round(cw * dpr);
+      rightCanvas.height = Math.round(ch * dpr);
+    }
     cam.resize(cw, ch);
     // Keep refitting until the user has moved the map (the first layout may be tiny or hidden).
     if (!userMoved || !(cam.scale > 0)) home();
@@ -557,6 +591,64 @@ async function main() {
     url.schedule();
   }
   if (blendBtn) blendBtn.onclick = () => setLensBlend(!state.lensBlend);
+
+  const compareBtn = document.getElementById("btn-compare");
+  function setCompare(on) {
+    const next = !!on;
+    if (next === state.compare) return;
+    state.compare = next;
+    document.body.classList.toggle("compare-on", next);
+    if (rightCanvas) rightCanvas.hidden = !next;
+    if (compareLabels) compareLabels.hidden = !next;
+    if (compareBtn) {
+      compareBtn.classList.toggle("active", next);
+      compareBtn.setAttribute("aria-pressed", String(next));
+    }
+    if (next && (!state.lens || state.lens.id !== "mayor_winner")) {
+      const ml = lensById.get("mayor_winner");
+      if (ml) {
+        state.lens = ml;
+        state.band = null;
+        applyLens(w, ml, null, state.lensBlend);
+        dock.render(ml, null);
+        syncBlendBtn();
+      }
+    }
+    resize();
+    cache.key = "";
+    requestDraw();
+    url.schedule();
+  }
+  if (compareBtn) compareBtn.onclick = () => setCompare(!state.compare);
+
+  // Sync pan/wheel on the right compare canvas directly to the shared camera.
+  if (rightCanvas) {
+    let rDrag = null;
+    rightCanvas.addEventListener("pointerdown", (e) => {
+      try { rightCanvas.setPointerCapture(e.pointerId); } catch {}
+      cam.stop();
+      rDrag = { x: e.clientX, y: e.clientY };
+      rightCanvas.classList.add("dragging");
+    });
+    rightCanvas.addEventListener("pointermove", (e) => {
+      if (!rDrag) return;
+      cam.panBy(e.clientX - rDrag.x, e.clientY - rDrag.y);
+      rDrag = { x: e.clientX, y: e.clientY };
+      moved();
+      requestDraw();
+    });
+    const endR = () => { rDrag = null; rightCanvas.classList.remove("dragging"); };
+    rightCanvas.addEventListener("pointerup", endR);
+    rightCanvas.addEventListener("pointercancel", endR);
+    rightCanvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const rect = rightCanvas.getBoundingClientRect();
+      const delta = e.deltaMode === 1 ? e.deltaY * 18 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+      cam.zoomBy(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-Math.max(-300, Math.min(300, delta)) * 0.0022));
+      moved();
+      requestDraw();
+    }, { passive: false });
+  }
 
   function setLens(lens) {
     const changed = lens !== state.lens;
@@ -1438,6 +1530,10 @@ async function main() {
   url.register("solid", {
     get: () => (state.lensBlend ? null : "1"),
     set: (v) => setLensBlend(v !== "1"),
+  });
+  url.register("compare", {
+    get: () => (state.compare ? "1" : null),
+    set: (v) => setCompare(v === "1"),
   });
   url.register("mode", {
     get: () => (state.campMode ? "camp" : null),

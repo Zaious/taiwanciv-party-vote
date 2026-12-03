@@ -3,7 +3,7 @@
 import { css, parseHex, rampColor } from "../color.js";
 import { esc, int } from "../format.js";
 import { lensScale } from "../world.js";
-import { partyIndex, partyChip } from "../ui/election.js";
+import { partyIndex, partyChip, nominationStatus } from "../ui/election.js";
 
 export const VILLAGE_MIN_RPX = 14;
 
@@ -122,6 +122,28 @@ export function createVillageLayer() {
       const c = rec.c;
       if (!c || !c.electorate) return NO_DATA_FILL;
       return css(rampColor(stops, scaleFn(c.ballots / c.electorate)));
+    }
+    if (id === "split_bivar") {
+      const m = rec.m, c = rec.c;
+      if (!m || !c || !m.valid || !c.valid) return NO_DATA_FILL;
+      const ms = foldCounts(m.by_party, { county: v.c, isMayor: true, campMode, allySet, campMayorMap });
+      const cs = foldCounts(c.by_party, { county: v.c, isMayor: false, campMode, allySet, campMayorMap });
+      if (!ms.length || !cs.length) return NO_DATA_FILL;
+      const kmtKey = allySet.size >= 2 && allySet.has("kmt") ? "ally" : "kmt";
+      const dppKey = allySet.size >= 2 && allySet.has("dpp") ? "ally" : "dpp";
+      const mw = ms[0][0], cw = cs[0][0];
+      const idx = mw === kmtKey ? (cw === kmtKey ? 0 : 1) : mw === dppKey ? (cw === dppKey ? 3 : 2) : 4;
+      return lens.categories?.[idx]?.color || NO_DATA_FILL;
+    }
+    if (id === "split_kmt" || id === "split_dpp") {
+      const m = rec.m, c = rec.c;
+      if (!m || !c || !m.valid || !c.valid) return NO_DATA_FILL;
+      const basePid = id === "split_kmt" ? "kmt" : "dpp";
+      const key = allySet.size >= 2 && allySet.has(basePid) ? "ally" : basePid;
+      const mMap = new Map(foldCounts(m.by_party, { county: v.c, isMayor: true, campMode, allySet, campMayorMap }));
+      const cMap = new Map(foldCounts(c.by_party, { county: v.c, isMayor: false, campMode, allySet, campMayorMap }));
+      const diffPp = (((mMap.get(key) || 0) / m.valid) - ((cMap.get(key) || 0) / c.valid)) * 100;
+      return css(rampColor(stops, scaleFn(diffPp)));
     }
     return NO_DATA_FILL;
   }
@@ -249,13 +271,18 @@ export function createVillageLayer() {
         .sort((a, b) => ((mMap.get(b) || 0) + (cMap.get(b) || 0)) - ((mMap.get(a) || 0) + (cMap.get(a) || 0)));
 
       // Village-level Mayor vs Council comparison table
+      const geoid8 = `${v.c}${v.d}`;
+      const nomNotes = [];
       const sumRows = allPids.map((pid) => {
         const ms = mv > 0 ? (mMap.get(pid) || 0) / mv : null;
         const cs = cv > 0 ? (cMap.get(pid) || 0) / cv : null;
         const diff = ms != null && cs != null ? ms - cs : null;
         const cls = diff == null ? "" : diff > 0.005 ? "pos" : diff < -0.005 ? "neg" : "";
+        const nw = (pid === "kmt" || pid === "dpp" || pid === "tpp") ? nominationStatus(rawElection, geoid8, pid) : null;
+        if (nw && (ms || 0) > 0.05) nomNotes.push(`${pOf(pid).short}：${nw.text}`);
+        const warnMark = nw ? ` <span class="nom-warn" title="${esc(nw.text)}">⚠</span>` : "";
         return `<tr>
-          <td>${partyChip(pOf(pid))}</td>
+          <td>${partyChip(pOf(pid))}${warnMark}</td>
           <td class="num">${pct(mMap.get(pid) || 0, mv)}</td>
           <td class="num">${pct(cMap.get(pid) || 0, cv)}</td>
           <td class="num vp-diff ${cls}">${signedPp(diff)}</td>
@@ -289,6 +316,7 @@ export function createVillageLayer() {
             <tbody>${sumRows}</tbody>
           </table>
           <p class="muted el-facts">${[turnM, turnC].filter(Boolean).join(" · ")}</p>
+          ${nomNotes.length ? `<p class="nom-banner">⚠ 提名提醒：${nomNotes.map(esc).join("；")}</p>` : ""}
         </section>
         <section class="cp-sec">
           <h3>各投開票所分票明細（共 ${stList.length} 所）</h3>
