@@ -215,5 +215,120 @@ export function createVillageLayer() {
       <div class="tt-sub muted">村里代碼 ${esc(v.id)} · ${campMode ? "陣營版" : "嚴格版"}</div>${body}`;
   }
 
-  return { ensureLoaded, ready, draw, hit, tooltipHtml };
+  function openPanel(panelEl, v, { viewElection, rawElection, campMode = false, alliance = [], onCounty, onClose } = {}) {
+    if (!panelEl || !v || !ev) return;
+    const rec = ev.villages[v.id];
+    const multi = !rec ? multiByVill?.get(v.id) : null;
+    const idx = partyIndex(viewElection || rawElection);
+    const allySet = alliance.length >= 2 ? new Set(alliance) : new Set();
+    const campMayorMap = campMode ? buildCampMayorMap(rawElection) : null;
+    const pct = (n, d) => (d > 0 ? `${((n / d) * 100).toFixed(1)}%` : "–");
+    const signedPp = (d) => (d == null ? "–" : `${d >= 0 ? "+" : ""}${(d * 100).toFixed(1)}`);
+    const pOf = (pid) => idx.get(pid) || { id: pid, short: pid, name: pid, color: "#8b78b8" };
+
+    const foldMap = (counts, isMayor) => new Map(foldCounts(counts, {
+      county: v.c, isMayor, campMode, allySet, campMayorMap,
+    }));
+
+    const modeTag = [
+      campMode ? "陣營版" : "嚴格版",
+      allySet.size >= 2 ? `聯盟：${alliance.map((id) => pOf(id).short).join("＋")}` : null,
+    ].filter(Boolean).join(" · ");
+
+    let bodyHtml = "";
+    if (rec) {
+      const mMap = foldMap(rec.m?.by_party, true);
+      const cMap = foldMap(rec.c?.by_party, false);
+      const mv = rec.m?.valid || 0;
+      const cv = rec.c?.valid || 0;
+      const allPids = [...new Set([...mMap.keys(), ...cMap.keys()])]
+        .sort((a, b) => ((mMap.get(b) || 0) + (cMap.get(b) || 0)) - ((mMap.get(a) || 0) + (cMap.get(a) || 0)));
+
+      // Village-level Mayor vs Council comparison table
+      const sumRows = allPids.map((pid) => {
+        const ms = mv > 0 ? (mMap.get(pid) || 0) / mv : null;
+        const cs = cv > 0 ? (cMap.get(pid) || 0) / cv : null;
+        const diff = ms != null && cs != null ? ms - cs : null;
+        const cls = diff == null ? "" : diff > 0.005 ? "pos" : diff < -0.005 ? "neg" : "";
+        return `<tr>
+          <td>${partyChip(pOf(pid))}</td>
+          <td class="num">${pct(mMap.get(pid) || 0, mv)}</td>
+          <td class="num">${pct(cMap.get(pid) || 0, cv)}</td>
+          <td class="num vp-diff ${cls}">${signedPp(diff)}</td>
+        </tr>`;
+      }).join("");
+
+      // Per-station split-ticket breakdown (top 2 parties of this village shown side-by-side per station)
+      const focusPids = allPids.slice(0, 2);
+      const stList = rec.s || [];
+      const stHeader = focusPids.map((pid) => `<th class="num">${esc(pOf(pid).short)}<br><small>長／議／差</small></th>`).join("");
+      const stRows = stList.map((st) => {
+        const sm = foldMap(st.m, true);
+        const sc = foldMap(st.c, false);
+        const cols = focusPids.map((pid) => {
+          const ms = st.mv > 0 ? (sm.get(pid) || 0) / st.mv : null;
+          const cs = st.cv > 0 ? (sc.get(pid) || 0) / st.cv : null;
+          const diff = ms != null && cs != null ? ms - cs : null;
+          const cls = diff == null ? "" : diff > 0.005 ? "pos" : diff < -0.005 ? "neg" : "";
+          return `<td class="num">${pct(sm.get(pid) || 0, st.mv)} / ${pct(sc.get(pid) || 0, st.cv)}<br><span class="vp-diff ${cls}">${signedPp(diff)} pp</span></td>`;
+        }).join("");
+        return `<tr><td><b>#${esc(st.no)}</b><br><small class="muted">${int(st.mv)} / ${int(st.cv)}票</small></td>${cols}</tr>`;
+      }).join("");
+
+      const turnM = rec.m?.electorate ? `縣市長投票率 <b>${pct(rec.m.ballots, rec.m.electorate)}</b>（有效票 ${int(mv)}）` : "";
+      const turnC = rec.c?.electorate ? `議員投票率 <b>${pct(rec.c.ballots, rec.c.electorate)}</b>（有效票 ${int(cv)}）` : "";
+      bodyHtml = `
+        <section class="cp-sec">
+          <h3>村里彙總：縣市長 vs 議員（差值＝縣市長 − 議員，百分點）</h3>
+          <table class="el-table vp-table">
+            <thead><tr><th>政黨</th><th class="num">縣市長</th><th class="num">議員</th><th class="num">差 (pp)</th></tr></thead>
+            <tbody>${sumRows}</tbody>
+          </table>
+          <p class="muted el-facts">${[turnM, turnC].filter(Boolean).join(" · ")}</p>
+        </section>
+        <section class="cp-sec">
+          <h3>各投開票所分票明細（共 ${stList.length} 所）</h3>
+          ${stList.length ? `<table class="el-table vp-st-table">
+            <thead><tr><th>所別<br><small>有效票 長/議</small></th>${stHeader}</tr></thead>
+            <tbody>${stRows}</tbody>
+          </table>` : `<p class="muted">無單所資料。</p>`}
+          <p class="muted vp-caveat">註：投開票所彙總屬於區位推論，非個人層級分票；若某政黨在該議員選區未提名或提名不足，差值會被拉大。</p>
+        </section>`;
+    } else if (multi) {
+      const mMap = foldMap(multi.m?.by_party, true);
+      const cMap = foldMap(multi.c?.by_party, false);
+      const mv = multi.m?.valid || 0;
+      const cv = multi.c?.valid || 0;
+      const allPids = [...new Set([...mMap.keys(), ...cMap.keys()])];
+      const rows = allPids.map((pid) => `<tr>
+        <td>${partyChip(pOf(pid))}</td>
+        <td class="num">${int(mMap.get(pid) || 0)} (${pct(mMap.get(pid) || 0, mv)})</td>
+        <td class="num">${int(cMap.get(pid) || 0)} (${pct(cMap.get(pid) || 0, cv)})</td>
+      </tr>`).join("");
+      bodyHtml = `<section class="cp-sec">
+        <h3>跨多村里共設投開票所（第 ${esc(multi.station)} 所）</h3>
+        <p class="muted">中選會將多個村里合併於同一所計票（代碼：${multi.villages.map((x) => `<code>${esc(x)}</code>`).join("、")}），本專案不拆分估算，以下為該所合併得票：</p>
+        <table class="el-table"><thead><tr><th>政黨</th><th class="num">縣市長</th><th class="num">議員</th></tr></thead><tbody>${rows}</tbody></table>
+      </section>`;
+    } else {
+      bodyHtml = `<section class="cp-sec"><p class="muted">此 2021 圖資村里代碼（<code>${esc(v.id)}</code>）在 2026 中選會名冊中無對應（可能於 2021–2026 年間裁併或改碼），不估算補值。</p></section>`;
+    }
+
+    panelEl.innerHTML = `
+      <div class="cp-head">
+        <div>
+          <div class="cp-kicker">${esc(v.county)} · ${esc(v.town)} · <code>${esc(v.id)}</code></div>
+          <h2>${esc(v.name)}</h2>
+          <div class="cp-sub muted">${esc(modeTag)} · <button type="button" class="link-btn vp-back-county">查看${esc(v.county)}總覽 →</button></div>
+        </div>
+        <button class="icon-btn cp-close" aria-label="關閉村里面板">✕</button>
+      </div>
+      <div class="cp-body">${bodyHtml}</div>`;
+    panelEl.hidden = false;
+    panelEl.querySelector(".cp-close").onclick = () => onClose?.();
+    const backBtn = panelEl.querySelector(".vp-back-county");
+    if (backBtn) backBtn.onclick = () => onCounty?.();
+  }
+
+  return { ensureLoaded, ready, draw, hit, tooltipHtml, openPanel };
 }

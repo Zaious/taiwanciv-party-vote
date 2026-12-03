@@ -599,6 +599,10 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 .tt-vhead { font-size: 11px; color: var(--gold); margin-bottom: 3px; }
 .tt-vrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 2px; }
 .tt-note { margin-top: 6px; font-size: 11.5px; line-height: 1.45; }
+.vp-diff.pos { color: #7ce8b0; font-weight: 600; }
+.vp-diff.neg { color: #fca5a5; font-weight: 600; }
+.vp-st-table td, .vp-st-table th { vertical-align: top; line-height: 1.35; }
+.vp-caveat { margin: 8px 0 0; font-size: 11px; line-height: 1.5; }
 .el-strip-label { font: 600 11px var(--serif); letter-spacing: .12em; color: var(--gold); }
 .el-strip-item { display: inline-flex; align-items: center; gap: 4px; }
 .el-strip-item i, .party-chip i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--pc);

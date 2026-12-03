@@ -71,7 +71,7 @@ async function main() {
   const w = prepareWorld(world, cities, { resources, election });
   const state = {
     cities, lens: null, band: null, lensBlend: true, campMode: false, alliance: [],
-    hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
+    hoverCell: -1, selectedCity: null, selectedState: null, selectedVillage: null, showResources: !!w.resources,
     highlight: null, // {cells?, cities?, states?, resources?, dimOthers?, color?} (render/overlays.js)
     resourceFilter: null, // {types?: Set<typeId>, minValue?: number}
   };
@@ -603,8 +603,9 @@ async function main() {
     syncElectionStrip();
     const repEl = document.getElementById("election-report");
     if (repEl && !repEl.hidden) openReportDialog();
-    if (state.selectedCity) openCityPanel(panelEl, state.selectedCity, panelContext());
-    else if (state.selectedState != null) openStatePanel(panelEl, state.selectedState, panelContext());
+    if (state.selectedVillage) openVillagePanel(state.selectedVillage);
+    else if (state.selectedCity) app.panels.city(state.selectedCity, panelCtx());
+    else if (state.selectedState != null) app.panels.state(state.selectedState, panelCtx());
     rebuildMinimap();
     requestDraw();
     if (!same) url.schedule();
@@ -633,10 +634,35 @@ async function main() {
     onCity: (city) => selectCity(city, { fly: true }),
   });
 
+  function openVillagePanel(v) {
+    villages.openPanel(panelEl, v, {
+      viewElection: election,
+      rawElection,
+      campMode: state.campMode,
+      alliance: state.alliance,
+      onCounty: () => {
+        const sIdx = w.raw.states.findIndex((s) => s.fips === v.c);
+        if (sIdx >= 0) selectState(sIdx, { fly: false });
+      },
+      onClose: () => clearSelection(),
+    });
+  }
+
+  function selectVillage(v) {
+    if (!v) return clearSelection();
+    state.selectedCity = null;
+    state.selectedState = null;
+    state.selectedVillage = v;
+    openVillagePanel(v);
+    announce(`已選取${v.county}${v.town}${v.name}。`);
+    afterSelect();
+  }
+
   function selectCity(city, { fly = true } = {}) {
     if (!city) return clearSelection();
     state.selectedCity = city;
     state.selectedState = null;
+    state.selectedVillage = null;
     app.panels.city(city, panelCtx());
     if (fly && city.cell != null) focusCity(city);
     announce(`已選取${city.name}。${city.full && city.full !== city.name ? city.full : ""}`);
@@ -647,6 +673,7 @@ async function main() {
     if (idx == null || !w.raw.states[idx]) return clearSelection();
     state.selectedCity = null;
     state.selectedState = idx;
+    state.selectedVillage = null;
     app.panels.state(idx, panelCtx());
     if (fly) focusState(idx);
     announce(`已選取${stateName(idx)}。`);
@@ -654,9 +681,10 @@ async function main() {
   }
 
   function clearSelection() {
-    const had = state.selectedCity || state.selectedState != null;
+    const had = state.selectedCity || state.selectedState != null || state.selectedVillage;
     state.selectedCity = null;
     state.selectedState = null;
+    state.selectedVillage = null;
     app.panels.close();
     if (had) announce("已取消選取。");
     afterSelect();
@@ -1168,11 +1196,19 @@ async function main() {
       if (!modes.mode && layerClick()) return;
       if (events.emit("mapclick", ev)) return;
       if (modes.mode && layerClick()) return;
-      if (city) selectCity(city);
+      if (banner) selectCity(banner);
+      else if (villageZoom() && villages.ready()) {
+        const [wx, wy] = cam.screenToWorld(mx, my);
+        const v = villages.hit(wx, wy);
+        if (v) selectVillage(v);
+        else if (city) selectCity(city);
+        else if (owner >= 0 && owner !== state.selectedState) selectState(owner, { fly: isMobile() });
+        else if (state.selectedCity || state.selectedState != null || state.selectedVillage) clearSelection();
+      } else if (city) selectCity(city);
       else if (owner >= 0) {
         // On phones the bottom sheet would hide the state, so bring it into the visible part of the map.
         if (owner !== state.selectedState) selectState(owner, { fly: isMobile() });
-      } else if (state.selectedCity || state.selectedState != null) clearSelection();
+      } else if (state.selectedCity || state.selectedState != null || state.selectedVillage) clearSelection();
     }, DOUBLE_MS);
     // A click changes what is on screen (a panel, a mode, a flight), so drop the tooltip until the pointer moves again.
     hideTooltip();

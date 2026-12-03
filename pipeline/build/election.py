@@ -489,12 +489,18 @@ def _build_village_election(cec_payload: dict, extra_parties: dict[str, dict]) -
 
     villages_m: dict[str, dict] = defaultdict(lambda: {"by_party": Counter(), "valid": 0, "ballots": 0, "electorate": 0, "stations": 0})
     villages_c: dict[str, dict] = defaultdict(lambda: {"by_party": Counter(), "valid": 0, "ballots": 0, "electorate": 0})
+    # Per-village polling-station breakdown: vkey -> station_no -> {m, mv, c, cv}
+    v_stations: dict[str, dict[str, dict]] = defaultdict(dict)
     multi_stations: dict[tuple[str, str], dict] = {}
 
     for county, m in cec["mayors"].items():
         pids = [_party_id(c["party"], extra_parties) for c in m["candidates"]]
         for st in m["stations"]:
             v_codes = st["villages"]
+            by_p = Counter()
+            for pid, v in zip(pids, st["votes"]):
+                if v:
+                    by_p[pid] += v
             if len(v_codes) == 1:
                 vkey = f"{county}{st['d']}{v_codes[0]}"
                 rec = villages_m[vkey]
@@ -502,15 +508,16 @@ def _build_village_election(cec_payload: dict, extra_parties: dict[str, dict]) -
                 rec["ballots"] += st["ballots"] or 0
                 rec["electorate"] += st["electorate"] or 0
                 rec["stations"] += 1
-                for pid, v in zip(pids, st["votes"]):
-                    if v:
-                        rec["by_party"][pid] += v
+                rec["by_party"].update(by_p)
+                v_stations[vkey][st["station"]] = {
+                    "no": st["station"],
+                    "mv": st["valid"] or 0,
+                    "m": dict(by_p),
+                    "cv": 0,
+                    "c": Counter(),
+                }
             else:
                 key = (county, st["station"])
-                by_p = Counter()
-                for pid, v in zip(pids, st["votes"]):
-                    if v:
-                        by_p[pid] += v
                 multi_stations[key] = {
                     "county": county,
                     "d": st["d"],
@@ -536,9 +543,14 @@ def _build_village_election(cec_payload: dict, extra_parties: dict[str, dict]) -
                     rec["valid"] += st["valid"] or 0
                     rec["ballots"] += st["ballots"] or 0
                     rec["electorate"] += st["electorate"] or 0
+                    srec = v_stations[vkey].get(st["station"])
+                    if srec is not None:
+                        srec["cv"] += st["valid"] or 0
                     for pid, v in zip(pids, st["votes"]):
                         if v:
                             rec["by_party"][pid] += v
+                            if srec is not None:
+                                srec["c"][pid] += v
                 else:
                     key = (county, st["station"])
                     if key in multi_stations:
@@ -555,6 +567,16 @@ def _build_village_election(cec_payload: dict, extra_parties: dict[str, dict]) -
         meta = areas_v.get(vkey) or {}
         mr = villages_m.get(vkey)
         cr = villages_c.get(vkey)
+        st_rows = []
+        for sno in sorted(v_stations.get(vkey) or {}):
+            sr = v_stations[vkey][sno]
+            st_rows.append({
+                "no": sr["no"],
+                "mv": sr["mv"],
+                "m": sr["m"],
+                "cv": sr["cv"],
+                "c": dict(sr["c"]),
+            })
         villages_out[vkey] = {
             "name": meta.get("name"),
             "m": {
@@ -569,6 +591,7 @@ def _build_village_election(cec_payload: dict, extra_parties: dict[str, dict]) -
                 "electorate": cr["electorate"],
                 "by_party": dict(cr["by_party"]),
             } if cr else None,
+            "s": st_rows,
         }
 
     multi_out = []
