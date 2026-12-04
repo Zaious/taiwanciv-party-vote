@@ -26,6 +26,7 @@
 - **村里圖層已完成（2026-12-03）**：`tw_boundaries` 補抓 `villages-10t.json`（7,701 村里，7,675 個與 2026 中選會代碼相符；26 個 2021 獨有與 106 個 2026 新設詳見 `docs/data/villages_2021_vs_2026.md`），`pipeline/build/villages.py` 產出 `web/data/villages.json`，前端放大至 `Rpx >= 14` 時延遲載入並切換為村里多邊形與村里懸停詳情。
 - **視覺收斂與陣營／聯盟已完成（2026-12-03）**：拿掉公路與鐵路（保留機場與港口為預設地標建築）、新增濾鏡「透視地形／實心色」開關並預設進場「縣市長最高票政黨（半透明疊加 Civ 地形）」、強化縣市邊界並加入一般議員選區子分界；實作「嚴格版／陣營版」切換（`#mode=camp`）、前端「陣營共識本」名單與 PR 說明面板，以及網址自組聯盟（`#ally=…`）。
 - **選舉資料已產出（2026-12-03）**：`pipeline/build/election.py` 已產出 `web/data/election.json`（78 kB）、`lenses.json`（5 個鄉鎮六角格濾鏡，0% 缺值）與 `election_villages.json`（7,763 村里＋各所分票明細＋7 跨村里所），前端已可直接顯示真資料。`stations.json` 座標點位經維護者裁決不製作，改以點擊村里側欄列出各投開票所分票明細表。
+- **流量統計（2026-12-04）**：已開啟 Cloudflare Web Analytics（不使用 cookie），在 Cloudflare 後台 Web Analytics 查看；README「隱私」節有說明。
 - **已上線（2026-12-04）**：`https://taiwanciv-party-vote.chroniclecore.com/`（Cloudflare Workers 靜態資產）；push 到 main 經 GitHub Actions 檢查後自動佈署（DECISIONS 44）。
 - **拖曳效能已修正（2026-12-03）**：平移碰到快取邊緣時，改為在第二張畫布上分段預先畫好下一塊快取再交換，拖曳中不再整片同步重畫；疆界只描可見範圍；快取畫布加上 1,200 萬像素上限（避免 iOS 放大時超過畫布上限）。詳見 DECISIONS 42。海岸線在第一次重畫後消失的問題已修正（DECISIONS 43）。
 - **選舉介面已接上**：

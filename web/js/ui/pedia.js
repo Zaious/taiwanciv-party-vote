@@ -64,6 +64,7 @@ export function initPedia(data) {
       <p>編年史記工作室 <a href="https://studio.chroniclecore.com" target="_blank" rel="noopener">ChronicleCore Studio</a> 出品，作者 Zaious。
       MIT 授權，<a href="${SOURCE_URL}" target="_blank" rel="noopener">原始碼在 GitHub</a>。</p>
       <p>本站免費且開源。如果這張地圖對你有幫助，歡迎到 <a href="https://portaly.cc/chroniclecore" target="_blank" rel="noopener">Portaly</a> 支持作者；贊助不會解鎖任何功能。</p>
+      <p>本站不需要帳號，自己也不設 cookie；以 <a href="https://www.cloudflare.com/web-analytics/" target="_blank" rel="noopener">Cloudflare Web Analytics</a> 計算頁面瀏覽次數（Cloudflare 說明它不使用 cookie）。最近用過的濾鏡只記在你的瀏覽器裡，不會送出。</p>
       <p class="muted">獨立專案，未獲中央選舉委員會、任何政黨或候選人贊助或背書。
       地圖引擎 fork 自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a>（MIT 授權），
       源自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）。</p>` },

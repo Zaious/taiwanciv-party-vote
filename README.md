@@ -41,6 +41,14 @@ Independent map of Taiwan elections from 2014 to 2026, on a strategy-game hex gr
 - **村里界線年份**：村里多邊形用內政部 2021 年界線（`taiwan-atlas@2021.9.20`，7,701 個村里）；與 2026 年中選會代碼對不上的村里列在 [docs/data/villages_2021_vs_2026.md](docs/data/villages_2021_vs_2026.md)。
 - **2026 年資料版本**：採用 2026-11-29 計票版 `all.zip`，並以中選會開票網頁為基準自動校對（修正臺北市中山區第 929 所 353 票的差異）。中選會 2026-12-04 公告當選人名單後會重新取得並複核。
 
+## 說明文件
+
+- [docs/METHODOLOGY.md](docs/METHODOLOGY.md)：兩層政黨歸屬與陣營共識本的方法
+- [docs/DECISIONS.md](docs/DECISIONS.md)：設計與資料處理的決策紀錄
+- [docs/PLAN.md](docs/PLAN.md)：現況與 `election.json` 格式
+- [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)：資料管線與前端之間的 JSON 規格（英文）
+- [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md)：上游 i-am-alvin/taiwanciv 的管線說明（英文）
+
 ## 資料與來源
 
 - **選舉**：中央選舉委員會。2014–2024 年取自選舉資料庫的 `votedata.zip`，2026 年取自 `vote.cec.gov.tw` 的 `all.zip` 與開票網頁。
@@ -59,13 +67,11 @@ Independent map of Taiwan elections from 2014 to 2026, on a strategy-game hex gr
 
 完整清單與各來源的取得時間，見網站「資料年鑑 → 資料來源」，或 [`web/data/sources.json`](web/data/sources.json)。
 
-## 說明文件
+## 隱私
 
-- [docs/METHODOLOGY.md](docs/METHODOLOGY.md)：兩層政黨歸屬與陣營共識本的方法
-- [docs/DECISIONS.md](docs/DECISIONS.md)：設計與資料處理的決策紀錄
-- [docs/PLAN.md](docs/PLAN.md)：現況與 `election.json` 格式
-- [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)：資料管線與前端之間的 JSON 規格（英文）
-- [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md)：上游 i-am-alvin/taiwanciv 的管線說明（英文）
+網站不需要帳號，自己也不設 cookie；它會在你的瀏覽器裡（localStorage）記住最近用過的濾鏡，這筆資料不會送出。
+
+網站用 [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/) 計算頁面瀏覽次數與訪客的大致來源（國家、從哪個網站連過來）。開啟網頁時，瀏覽器會從 `static.cloudflareinsights.com` 載入它的程式，並把這次瀏覽的資料送到 Cloudflare。依 Cloudflare 的[說明](https://developers.cloudflare.com/web-analytics/data-metrics/core-web-vitals/)，它不使用 cookie 或 localStorage 收集數據（2026-12-04 查核）。除此之外，網站沒有其他分析或廣告程式。
 
 ## 從原始碼建置
 

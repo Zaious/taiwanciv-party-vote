@@ -161,3 +161,8 @@
 51. **改寫歷史並轉為公開（2026-12-04）**：
     - 依維護者裁定先清再公開：以 `git filter-repo`（只改 `main`）把「執政官」改為「維護者」、去掉本機路徑與工具名稱，並從歷史移除 `CLAUDE.md` 與 6 個第三方參考檔（本機保留、列入 `.gitignore`）；commit 作者 email 依裁定不換。網站、管線、共識本與 CI 設定逐位元組未變。強制推送 `bd79725` 後 CI 檢查與佈署成功，repo 轉為公開。
     - 已知殘留：改寫前推上 GitHub 的舊 commit（例如 `7a3269b`、`e5bd33c`）不在任何分支上，但知道 hash 仍可開啟（2026-12-04 實測回 200）。維護者裁定先不處理：repo 先前為私有、沒有 fork，外人不知道這些 hash；日後要清可請 GitHub Support 清除。
+52. **開啟 Cloudflare Web Analytics（2026-12-04，維護者裁定）**：
+    - 為了看訪客數，在 Cloudflare 後台新增 Web Analytics 網站（主機 `taiwanciv-party-vote.chroniclecore.com`，JS 片段安裝，與其他 chroniclecore 子網域同做法），並把官方片段加在 `web/index.html` 的 `</body>` 前；token 本來就會公開在網頁上，不是機密。
+    - 這取代決策 50「網站沒有分析腳本」的依據。README 中英兩版新增「隱私／Privacy」節並照規範順序把「說明文件」移到「資料與來源」之前；百科「出品、支持與原始碼」加一句說明。寫法依據：網站程式沒有 `document.cookie`；`localStorage` 只在 `web/js/ui/lenses.js` 記最近用過的濾鏡（顧問團、城市檢視的寫入不載入）；「不使用 cookie 或 localStorage 收集數據」是 Cloudflare 的說法，引用其開發者文件並註明 2026-12-04 查核，不寫成本專案自己驗證的事實。
+    - 「沒有廣告」「沒有其他分析」仍成立：外部腳本只有這一段 Cloudflare 片段。
+    - 順帶把 `<noscript>` 的說明從「2026 年地方選舉」改為七屆。

@@ -41,6 +41,14 @@ The side panel shows that village's vote shares by party, the split, and each po
 - **Village boundaries.** Village outlines are the Ministry of the Interior's 2021 boundaries (`taiwan-atlas@2021.9.20`, 7,701 villages); villages whose codes do not match the CEC's 2026 codes are listed in [docs/data/villages_2021_vs_2026.md](docs/data/villages_2021_vs_2026.md) (in Traditional Chinese).
 - **2026 data.** The site uses the `all.zip` of 29 November 2026, checked automatically against the CEC results pages (this fixed a 353-vote difference at polling station 929 in Zhongshan District, Taipei). It will be fetched and checked again after the CEC announces the elected candidates on 4 December 2026.
 
+## Documentation
+
+- [docs/METHODOLOGY.md](docs/METHODOLOGY.md): how parties and camps are assigned (in Traditional Chinese)
+- [docs/DECISIONS.md](docs/DECISIONS.md): design and data decisions (in Traditional Chinese)
+- [docs/PLAN.md](docs/PLAN.md): current state and the `election.json` format (in Traditional Chinese)
+- [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md): the JSON formats between the pipeline and the site
+- [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md): the pipeline guide from upstream i-am-alvin/taiwanciv
+
 ## Data and sources
 
 - **Elections**: Central Election Commission. 2014–2024 from the election database `votedata.zip`; 2026 from `all.zip` and the results pages on `vote.cec.gov.tw`.
@@ -59,13 +67,11 @@ Terms for each source:
 
 The full list, with when each source was fetched, is in the site's data almanac (資料年鑑 → 資料來源) and in [`web/data/sources.json`](web/data/sources.json).
 
-## Documentation
+## Privacy
 
-- [docs/METHODOLOGY.md](docs/METHODOLOGY.md): how parties and camps are assigned (in Traditional Chinese)
-- [docs/DECISIONS.md](docs/DECISIONS.md): design and data decisions (in Traditional Chinese)
-- [docs/PLAN.md](docs/PLAN.md): current state and the `election.json` format (in Traditional Chinese)
-- [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md): the JSON formats between the pipeline and the site
-- [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md): the pipeline guide from upstream i-am-alvin/taiwanciv
+The site needs no account and sets no cookies of its own; it keeps the lenses you used recently in your browser (localStorage), and that never leaves your browser.
+
+The site uses [Cloudflare Web Analytics](https://www.cloudflare.com/web-analytics/) to count page views and where visitors roughly come from (country, referring site). When you open the page, your browser loads its script from `static.cloudflareinsights.com` and sends data about the visit to Cloudflare. Cloudflare [says](https://developers.cloudflare.com/web-analytics/data-metrics/core-web-vitals/) it does not use cookies or localStorage to collect the data (checked 2026-12-04). There is no other analytics or ad code on the site.
 
 ## Build from source
 
