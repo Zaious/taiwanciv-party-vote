@@ -103,6 +103,7 @@ repo 根目錄有 [`CITATION.cff`](CITATION.cff)；GitHub 頁面右側的 **Cite
 - [usaciv](https://karpathy.ai/usaciv/)：Andrej Karpathy 的美國版地圖，本專案的源頭（MIT 授權）。
 - [i-am-alvin/taiwanciv](https://github.com/i-am-alvin/taiwanciv)：臺灣版的地形、美術與資料管線，本專案從這裡 fork（MIT 授權）。
 - [chuanyuj/twciv](https://github.com/chuanyuj/twciv)：部分繁體中文用詞改編自這裡（MIT 授權）。
+- 葛如鈞（[@dAAAb](https://github.com/dAAAb)）：讓 CI 跑管線單元測試，並更新專案描述。
 
 ## 資料、商標與聲明
 

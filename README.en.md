@@ -103,6 +103,7 @@ On every push to `main`, GitHub Actions checks the front-end JavaScript syntax, 
 - [usaciv](https://karpathy.ai/usaciv/): Andrej Karpathy's map of the United States, where this project started (MIT).
 - [i-am-alvin/taiwanciv](https://github.com/i-am-alvin/taiwanciv): the Taiwan terrain, art and data pipeline this project is forked from (MIT).
 - [chuanyuj/twciv](https://github.com/chuanyuj/twciv): some of the Traditional Chinese wording is adapted from it (MIT).
+- Ju Chun Ko ([@dAAAb](https://github.com/dAAAb)): added the pipeline unit tests to CI and updated the project description.
 
 ## Data, trademarks and disclaimers
 
