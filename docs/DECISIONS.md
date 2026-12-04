@@ -158,3 +158,6 @@
     - `CLAUDE.md` 依 §17 不放進公開 repo：移出版控並加入 `.gitignore`，本機保留。新增 `README.en.md`、`CONTRIBUTING.md`、`CITATION.cff`。
     - 提醒（不擋）：贊助連結沿用 Portaly，但 `PUBLIC_LINKS.md` 登記除 OwnVoice Meet 外只放 Buy Me a Coffee（規範 §12 此條仍待裁）；這個專案還沒記進卷宗（清單 0.2），也還沒在 `PUBLIC_LINKS.md` 登記贊助。
     - 收據：規範版本 2.1.3；卷宗簡報 2026-12-04T03:21:43Z 取得，public 視角沒有這個專案。檢查腳本：未實作，人工核對。cffconvert：未跑（臨時執行被權限擋下），以 YAML 解析與四個必備鍵人工核對。三秒測試：未測。主圖的視覺驗收（§2.2 第 9 點）：未做。README 由 agent 起草，公開前需維護者讀過。
+51. **改寫歷史並轉為公開（2026-12-04）**：
+    - 依維護者裁定先清再公開：以 `git filter-repo`（只改 `main`）把「執政官」改為「維護者」、去掉本機路徑與工具名稱，並從歷史移除 `CLAUDE.md` 與 6 個第三方參考檔（本機保留、列入 `.gitignore`）；commit 作者 email 依裁定不換。網站、管線、共識本與 CI 設定逐位元組未變。強制推送 `bd79725` 後 CI 檢查與佈署成功，repo 轉為公開。
+    - 已知殘留：改寫前推上 GitHub 的舊 commit（例如 `7a3269b`、`e5bd33c`）不在任何分支上，但知道 hash 仍可開啟（2026-12-04 實測回 200）。維護者裁定先不處理：repo 先前為私有、沒有 fork，外人不知道這些 hash；日後要清可請 GitHub Support 清除。
