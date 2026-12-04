@@ -1,7 +1,7 @@
 [project]
 name = "taiwanciv-party-vote"
 version = "0.1.0"
-description = "A Civilization-style visualizer of the real Taiwan (port of Karpathy's usaciv)"
+description = "Taiwan elections 2014–2026 on a strategy-game hex map, down to each village and polling station"
 requires-python = ">=3.11"
 dependencies = [
     "pyyaml>=6.0",  # 讀取陣營共識本 consensus/camps_2026.yaml
