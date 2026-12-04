@@ -16,12 +16,13 @@ Issue 與 Pull Request 用中文或英文都可以。
 
 ## PR 前要過的檢查
 
-每次推送與 PR，GitHub Actions 會跑這三項（[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)）；在本機可以先跑：
+每次推送與 PR，GitHub Actions 會跑這四項（[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)）；在本機可以先跑：
 
 ```bash
 for f in $(find web/js -name '*.js'); do cp "$f" /tmp/check.mjs && node --check /tmp/check.mjs || echo "語法錯誤：$f"; done
 node scripts/ci_check_json.mjs web/data
 python3 -c "import sys, yaml; [yaml.safe_load(open(f, encoding='utf-8')) for f in sys.argv[1:]]" consensus/*.yaml
+uv run --with pytest pytest -q
 ```
 
 改了地圖或介面時，請用 `uv run python -m http.server 8765 --directory web` 在瀏覽器裡看過畫面；CI 只檢查語法與格式，不會發現畫面錯誤。
@@ -54,12 +55,13 @@ Issues and pull requests are welcome in Chinese or English.
 
 ## Checks before a PR
 
-GitHub Actions runs these three checks on every push and PR ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)). To run them locally:
+GitHub Actions runs these four checks on every push and PR ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)). To run them locally:
 
 ```bash
 for f in $(find web/js -name '*.js'); do cp "$f" /tmp/check.mjs && node --check /tmp/check.mjs || echo "syntax error: $f"; done
 node scripts/ci_check_json.mjs web/data
 python3 -c "import sys, yaml; [yaml.safe_load(open(f, encoding='utf-8')) for f in sys.argv[1:]]" consensus/*.yaml
+uv run --with pytest pytest -q
 ```
 
 If you change the map or the interface, look at it in a browser with `uv run python -m http.server 8765 --directory web`; CI checks syntax and formats only, and does not catch a wrong picture.
