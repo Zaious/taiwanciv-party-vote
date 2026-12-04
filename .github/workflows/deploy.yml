@@ -36,6 +36,9 @@ jobs:
         run: |
           python3 -m pip install --quiet pyyaml
           python3 -c "import sys, yaml; [yaml.safe_load(open(f, encoding='utf-8')) for f in sys.argv[1:]]; print(len(sys.argv) - 1, 'YAML OK')" consensus/*.yaml
+      - uses: astral-sh/setup-uv@v6
+      - name: 管線單元測試
+        run: uv run --with pytest pytest -q
 
   deploy:
     name: 佈署到 Cloudflare
