@@ -98,7 +98,6 @@ export function initLensDock(opts) {
   for (const l of lenses) if (recent.length < 3 && !recent.includes(l.id)) recent.push(l.id);
   recent = recent.slice(0, 3);
   let restoreFocus = null;
-  const histCache = new Map();
 
   // ---- quick row + picker -------------------------------------------------------------------------------------
   // CSS gradient stops: a smooth ramp, or hard-edged blocks for a categorical lens.
@@ -191,8 +190,9 @@ export function initLensDock(opts) {
   }
 
   // ---- legend ---------------------------------------------------------------------------------------------------
+  // Not cached: a lens id keeps its id while its values change (another year, the camp view, an alliance), and one
+  // pass over the cells is cheap next to drawing the legend.
   function histogram(lens) {
-    if (histCache.has(lens.id)) return histCache.get(lens.id);
     const counts = new Array(BINS).fill(0);
     const t = lensScale(lens);
     const owner = w.raw.owner;
@@ -205,9 +205,7 @@ export function initLensDock(opts) {
       counts[Math.max(0, Math.min(BINS - 1, Math.floor(tv * BINS)))]++;
       n++;
     }
-    const h = { counts, n, max: Math.max(1, ...counts) };
-    histCache.set(lens.id, h);
-    return h;
+    return { counts, n, max: Math.max(1, ...counts) };
   }
 
   function sourceLine(lens) {
@@ -227,9 +225,7 @@ export function initLensDock(opts) {
     const h = 0.5 / (n - 1);
     return [k === 0 ? -Infinity : k / (n - 1) - h, k === n - 1 ? Infinity : k / (n - 1) + h];
   };
-  const catCounts = (l) => {
-    const key = `cat:${l.id}`;
-    if (histCache.has(key)) return histCache.get(key);
+  const catCounts = (l) => { // not cached, for the same reason as histogram()
     const counts = new Array(l.categories.length).fill(0);
     const owner = w.raw.owner;
     for (let i = 0; i < l.values.length; i++) {
@@ -238,7 +234,6 @@ export function initLensDock(opts) {
       const k = Math.round(v);
       if (k >= 0 && k < counts.length) counts[k]++;
     }
-    histCache.set(key, counts);
     return counts;
   };
   const noteHtml = (l) => (l.note ? `<div class="lg-note">${esc(l.note)}</div>` : "");

@@ -566,6 +566,15 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
   background: rgba(0,0,0,.28); border: 1px solid rgba(201,164,92,.45); color: var(--ink-dim); font: 600 11.5px var(--sans); }
 .el-pill:hover { color: var(--gold-bright); border-color: var(--gold); }
 .el-pill.on { background: linear-gradient(180deg, rgba(90,74,36,.85), rgba(58,47,21,.85)); border-color: var(--gold-bright); color: var(--gold-bright); }
+/* 嚴格版｜陣營版: a two-segment switch; the current segment is lit, the other one is the way to change. */
+.el-mode { display: inline-flex; height: 26px; border-radius: 13px; overflow: hidden; white-space: nowrap;
+  background: rgba(0,0,0,.28); border: 1px solid rgba(201,164,92,.55); }
+.el-mode-btn { padding: 0 10px; border: 0; background: none; cursor: pointer; color: var(--ink-dim); font: 600 11.5px var(--sans); }
+.el-mode-btn + .el-mode-btn { border-left: 1px solid rgba(201,164,92,.35); }
+.el-mode-btn:not(.on):hover { color: var(--gold-bright); background: rgba(255,235,190,.06); }
+.el-mode-btn.on { background: linear-gradient(180deg, rgba(120,98,46,.95), rgba(72,58,26,.95)); color: var(--gold-bright); cursor: default;
+  box-shadow: inset 0 0 0 1px rgba(236,208,142,.55); }
+.el-mode-btn:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: -2px; }
 .blend-toggle { border-left: 1px solid rgba(201,164,92,.35); margin-left: 2px; }
 .camp-tag { font-size: 10px; padding: 0 5px; border-radius: 6px; background: rgba(201,164,92,.2); border: 1px solid rgba(201,164,92,.55); color: var(--gold-bright); }
 .er-controls { margin: 8px 0 10px; padding: 8px 10px; background: rgba(0,0,0,.22); border: 1px solid rgba(201,164,92,.28); border-radius: 6px; display: grid; gap: 7px; }

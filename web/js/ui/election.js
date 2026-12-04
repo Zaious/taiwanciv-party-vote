@@ -420,14 +420,20 @@ export function renderElectionStrip(election, { campMode = false, onOpenReport, 
     <button type="button" class="el-strip" data-act="report" aria-haspopup="dialog" aria-controls="election-report"
       title="${yr} ${isNat ? "總統全國得票率與國會席次" : "縣市長當選席次"}（中選會開票結果）。點選檢視選情總覽與自組聯盟。">
       <span class="el-strip-label">${isNat ? "總統" : "縣市長"}</span>${stripItems}</button>
-    <button type="button" class="el-pill${campMode ? " on" : ""}" data-act="camp" aria-pressed="${campMode}"
-      title="${campMode ? "目前為陣營版（套用陣營共識本）；點擊切回嚴格版" : "目前為嚴格版（只計中選會推薦政黨）；點擊切換為陣營版"}">
-      ${campMode ? "陣營版" : "嚴格版"}</button>
+    <span class="el-mode" role="group" aria-label="政黨歸屬：嚴格版或陣營版">
+      <button type="button" class="el-mode-btn${!campMode ? " on" : ""}" data-mode="strict" aria-pressed="${!campMode}"
+        title="嚴格版：只計中選會登記的推薦政黨${!campMode ? "（目前）" : "；點擊切換"}">嚴格版</button>
+      <button type="button" class="el-mode-btn${campMode ? " on" : ""}" data-mode="camp" aria-pressed="${campMode}"
+        title="陣營版：套用公開的陣營共識本${campMode ? "（目前）" : "；點擊切換"}">陣營版</button>
+    </span>
     <button type="button" class="el-pill el-consensus-btn" data-act="consensus" aria-haspopup="dialog" aria-controls="consensus-modal"
       title="檢視陣營共識本名單、建立理由與 GitHub PR 修改方式">共識本${nEntries ? ` (${nEntries})` : ""}</button>`;
   host.hidden = false;
   host.querySelector('[data-act="report"]').onclick = () => onOpenReport?.();
-  host.querySelector('[data-act="camp"]').onclick = () => onToggleCamp?.();
+  // Two-segment switch: only the segment that is not current changes the mode.
+  host.querySelectorAll(".el-mode-btn").forEach((btn) => {
+    btn.onclick = () => { if ((btn.dataset.mode === "camp") !== !!campMode) onToggleCamp?.(); };
+  });
   host.querySelector('[data-act="consensus"]').onclick = () => onOpenConsensus?.();
 }
 
