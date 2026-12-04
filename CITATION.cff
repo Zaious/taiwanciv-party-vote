@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this map or its processed data, please cite it as below, and cite the Central Election Commission's original data as well."
+title: "taiwanciv-party-vote"
+abstract: "Independent map of Taiwan elections from 2014 to 2026, on a strategy-game hex grid down to each village."
+type: software
+authors:
+  - alias: "Zaious"
+    website: "https://zaious.dev/"
+repository-code: "https://github.com/Zaious/taiwanciv-party-vote"
+url: "https://taiwanciv-party-vote.chroniclecore.com/"
+license: MIT
+date-released: "2026-12-04"
+keywords:
+  - Taiwan
+  - elections
+  - data visualisation
+  - map
+  - open data

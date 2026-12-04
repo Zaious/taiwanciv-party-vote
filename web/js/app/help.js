@@ -51,7 +51,7 @@ export function initHelp() {
     <p class="help-foot">所有選舉票數皆取自中央選舉委員會公開資料，詳見<b>資料年鑑</b>的方法論、分裂投票限制與資料來源。
       網址列的連結隨時保存目前畫面（濾鏡、陣營／聯盟、左右對照與視角）。<br>
       編年史記工作室 <a href="https://studio.chroniclecore.com" target="_blank" rel="noopener">ChronicleCore Studio</a> 出品，作者 Zaious。MIT 授權，<a href="${SOURCE_URL}" target="_blank" rel="noopener">原始碼在 GitHub</a>；歡迎到 <a href="https://portaly.cc/chroniclecore" target="_blank" rel="noopener">Portaly</a> 支持作者（贊助不解鎖功能）。<br>
-      獨立專案，與中選會及任何政黨皆無關聯；fork 自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a>，改編自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）。</p>`;
+      獨立專案，未獲中央選舉委員會、任何政黨或候選人贊助或背書；fork 自 <a href="https://github.com/i-am-alvin/taiwanciv" target="_blank" rel="noopener">i-am-alvin/taiwanciv</a>，改編自 Andrej Karpathy 的 <a href="${UPSTREAM_URL}" target="_blank" rel="noopener">usaciv</a>（MIT 授權）。</p>`;
 
   const close = () => {
     if (modal.hidden) return;

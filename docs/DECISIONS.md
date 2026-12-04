@@ -148,3 +148,13 @@
     - 經維護者放行，新增 `.pushguard-allow` 豁免 `docs/DATA_CONTRACTS.md`：上游資料格式規格，檔名含 contract 被誤判為合約檔，原本每次整棵樹推送都要人工放行。只豁免檔名規則，gitleaks 密鑰掃描照常；以整棵樹首次推送模式試跑，push-guard 回 exit 0。
     - 中選會 12/4 當選人公告：2026-12-04 凌晨查詢時尚未發布，`all.zip` 仍為 11/28 16:59 GMT 版（與本地相同），待公告後重抓。
 49. **授權維持 MIT（2026-12-04，維護者裁定）**：評估改為 Apache 2.0 後決定維持 MIT。理由：上游 Karpathy usaciv、i-am-alvin/taiwanciv 與引用的 twciv 文字皆為 MIT，維持一致最單純；Apache 2.0 的專利條款對資料視覺化網站幾乎無實益，卻要加 NOTICE、標註修改並改寫各處授權說明。`LICENSE` 保留 Andrej Karpathy 的著作權行，並依維護者指示補上「Copyright (c) 2026 Zaious」。
+50. **套用 README 規範 2.1.3、公開前清理（2026-12-04）**：
+    - 型別註解：`type: C`（資料與知識庫；同型的互動地圖例為 PhilosopherAtlas）、`has: none`（靜態網站，不存使用者資料、不散布執行檔）、`brands: CEC`（以中選會資料為主體，另涉政黨與候選人名稱）。
+    - 三問：讀者是想看臺灣歷屆選舉在地理上怎麼分布的人（關心選舉的民眾、記者、研究者）；他們現在可以到中選會網站逐縣市查表〔可查：vote.cec.gov.tw、data.cec.gov.tw〕；他們來 README 要打開地圖、確認資料從哪來能不能信、知道能不能拿去用或貢獻。
+    - hero moment：「從全臺一路放大到村里，看七屆選舉誰贏、贏多少、哪裡分票。」主圖為臺南市楠西區灣丘里的真實網站截圖（`docs/media/hero-village-split.png`，1200×768，從頂排下方裁切，避免席次條只剩一半）。這張圖不該讓人以為：這是中選會官方網站；色塊代表個別選民的投票。
+    - 全稱句的依據：「沒有廣告」「沒有付費功能」「不需要帳號」——`web/index.html` 與 `web/js` 沒有廣告或分析腳本，外部連結只有 GitHub、工作室站、Portaly、karpathy.ai，沒有登入功能（2026-12-04 以 grep 與抓正式站首頁核對）。
+    - AI 揭露（§13 乙案，程式與文件由 agent 協作，寫一句）：「做什麼、主張什麼由我決定，網站每次更新由我負責」〔自述〕；「在上游之上新增的程式與文件大部分由 AI agent 撰寫」〔自述〕；「票數由資料管線直接讀取中選會檔案算出、2026 年資料以開票網頁自動校對」〔可查：`pipeline/sources/cec_2026.py`、決策 3〕。沒有寫「每次變更發布前我都讀過」。
+    - 非官方聲明改用規範標準句「未獲中央選舉委員會、任何政黨或候選人贊助或背書」，README 與網站（`help.js`、`pedia.js`）同步，取代原本無法核對的「無關聯」。
+    - `CLAUDE.md` 依 §17 不放進公開 repo：移出版控並加入 `.gitignore`，本機保留。新增 `README.en.md`、`CONTRIBUTING.md`、`CITATION.cff`。
+    - 提醒（不擋）：贊助連結沿用 Portaly，但 `PUBLIC_LINKS.md` 登記除 OwnVoice Meet 外只放 Buy Me a Coffee（規範 §12 此條仍待裁）；這個專案還沒記進卷宗（清單 0.2），也還沒在 `PUBLIC_LINKS.md` 登記贊助。
+    - 收據：規範版本 2.1.3；卷宗簡報 2026-12-04T03:21:43Z 取得，public 視角沒有這個專案。檢查腳本：未實作，人工核對。cffconvert：未跑（臨時執行被權限擋下），以 YAML 解析與四個必備鍵人工核對。三秒測試：未測。主圖的視覺驗收（§2.2 第 9 點）：未做。README 由 agent 起草，公開前需維護者讀過。

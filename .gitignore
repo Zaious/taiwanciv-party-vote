@@ -14,3 +14,4 @@ docs/references/archive/*.zip
 _archive/
 _to_delete/
 .wrangler/
+CLAUDE.md

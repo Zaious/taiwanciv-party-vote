@@ -1,63 +1,127 @@
-# 臺灣文明地圖 ✕ 選舉編年史（taiwanciv-party-vote）
+<!-- readme-standard: 2.1.3; type: C; has: none; brands: CEC -->
+# taiwanciv-party-vote
 
-以 4X 策略遊戲六角格地圖呈現 **2014–2026 共七屆臺灣大型選舉**——四屆九合一地方選舉（2014、2018、2022、2026：22 縣市長、縣市議員選區）與三屆總統暨立法委員選舉（2016、2020、2024：總統副總統、34 席不分區政黨票、73 席區域立委），涵蓋 368 鄉鎮市區、7,700+ 村里與各投開票所的政黨版圖、分裂投票與跨屆板塊消長視覺化地圖。
+**繁體中文** · [English](README.en.md)
 
-- **七屆懸浮時間軸與跨屆消長（2014 地方 · 2016 總統 · 2018 地方 · 2020 總統 · 2022 地方 · 2024 總統 · 2026 地方）**：頂排下方懸浮時間軸即時切換（`#year=`，按需延遲載入）、任選跨年左右對照（含「地方 vs 中央」跨類型對照與結構差異提醒）與同類跨屆消長（Swing）濾鏡。
-- **純選舉與地理人口資料**：所有社經指標（產出、所得、產業、房價、電廠等）已徹底移除；保留地形、地表覆蓋、河川、人口與機場／港口地標。
-- **中選會資料、零估算**：2014–2024 取自中選會選舉資料庫官方歸檔 `votedata.zip`、2026 取自 `vote.cec.gov.tw`；無資料記為 `null` 不補 0；跨村里共用投開票所獨立保留不任意拆票。
-- **兩層政黨歸屬**：第一層「嚴格版」（預設，100% 依中選會推薦政黨）與第二層「陣營版」（分年公開共識本 `consensus/camps_{year}.yaml`，採該次投票日以前「依當時」證據原則、絕不程式自動推論），另提供僅存於網址列的「自組聯盟」（`#ally=…`）。方法論詳見 [docs/METHODOLOGY.md](docs/METHODOLOGY.md)。
+**一張地圖看七屆選舉，放大到村里**
 
-## 主要功能
+Independent map of Taiwan elections from 2014 to 2026, on a strategy-game hex grid down to each village.
+七屆臺灣選舉的策略遊戲風格政黨版圖，從縣市放大到村里與投開票所
 
-- **多尺度地圖（六角格 → 村里 → 投開票所明細）**
-  - 臺灣本島與澎湖以 Albers 等積投影切為 `89×139` 六角格（每格對角約 2 公里）；金門縣（含烏坵）與連江縣以 **1:1 原比例跳接**至西北外海並標示「位置示意」。
-  - 放大後自動延遲載入並切換為 7,701 個村里多邊形（7,675 個與 2026 中選會代碼完全相符）；點擊任一村里即可於側欄檢視該村里底下各投開票所的縣市長 vs 議員分票明細表。
-- **政黨 × 領先強度色差與 11 項選舉濾鏡**
-  - 支援縣市長（`mayor_winner`）、鄉鎮議員（`council_winner`）與 161 個一般議員選區（`council_dist_winner`）之政黨色相 × 領先差距深淺著色，以及無黨籍／第三勢力議員得票率、投票率、領先差距與「透視地形／實心色」開關。
-- **分裂投票視覺化工具組**
-  - **2×2 雙變量結構**（`split_bivar`）與 **政黨分票差**（`split_kmt`、`split_dpp`，縣市長得票率 − 議員得票率，單位 pp），針對議員未提名或大選區單人提名區以斜線網紋與 `⚠` 標示提醒。
-  - **左右對照（`#compare=1`）**：同步縮放平移的雙圖視窗（左：縣市長政黨強度；右：一般議員選區政黨強度）。
-  - **票數氣泡（`#bubbles=1`）**：在 368 鄉鎮市區重心疊加面積與有效票數成正比的政黨氣泡，抵消山區大面積造成的視覺誤導。
-  - **分票散佈圖**：全臺 368 鄉鎮市區 45° 互動散佈圖，點擊圓點即可直飛該鄉鎮村里視角。
-- **網址狀態分享與圖卡下載**：網址列完整保存目前濾鏡、透視／實心、左右對照、票數氣泡、嚴格版／陣營版、自組聯盟與視角，並可一鍵下載 1600×900 PNG 分享圖卡。
+**[打開線上地圖](https://taiwanciv-party-vote.chroniclecore.com/)** · [資料與來源](#資料與來源) · [引用](#引用)
+
+![網站畫面：臺南市楠西區放大到村里層級，右側面板列出灣丘里縣市長與議員各政黨的得票率、差值與投開票所明細](docs/media/hero-village-split.png)
+*臺南市楠西區灣丘里，2026 年縣市長與議員的分票表；右側黃框是「國民黨在該議員選區未提名」的提醒。網站截圖，資料為中選會 2026-11-29 計票版。*
+
+這張地圖把中央選舉委員會公開的開票結果，依投開票所加總到村里、鄉鎮市區與縣市，畫在策略遊戲風格的六角格地圖上。你可以逐屆比較同一個地方的政黨版圖、同一天縣市長與議員（或總統與不分區政黨票）的得票差，以及跨屆的消長，每個數字都能回溯到中選會的檔案。它不是中選會的網站；地圖呈現的是區域的總得票，不代表任何個別選民怎麼投票。
+
+> **狀態：2026-12-04 · 網頁版（桌機瀏覽器；手機只在模擬器測過）· 2026 年資料仍是 11/29 計票版，尚未依 12/4 當選人公告複核**
+
+## 它做什麼
+
+- **一眼看出每個地方誰贏、贏多少。** 「最高票政黨」濾鏡用政黨色相標出勝方，顏色深淺代表領先差距。
+- **從縣市一路看到投開票所。** 放大後，六角格換成村里多邊形；點一個村里，右側列出底下每個投開票所的得票。
+- **看出同一天的分票。** 縣市長與議員、總統與不分區政黨票的得票差，有雙變量配色、分票差濾鏡、左右對照雙圖與鄉鎮散佈圖四種看法；議員提名不足的選區另外標示。
+- **比較跨屆的消長。** 時間軸在 2014–2026 七屆之間切換；同類選舉之間有消長（swing）濾鏡，也能任選兩屆左右對照。
+- **用自己的政黨分法檢查。** 預設依中選會登記的推薦政黨（嚴格版）；也能切到公開共識本的陣營版，或在網址裡自組聯盟。
+- **分享你看到的畫面。** 網址保存年份、濾鏡、視角與聯盟設定；也能下載 PNG 圖卡。
+
+## 開始使用
+
+1. 打開[線上地圖](https://taiwanciv-party-vote.chroniclecore.com/)，不需要帳號。
+2. 在上方時間軸選一屆選舉，在下方濾鏡列選要看的指標。
+3. 用滑鼠滾輪或雙指放大；到村里層級後點一個村里。
+
+你會看到右側面板列出那個村里的各政黨得票率、分票差，以及每個投開票所的明細。
 
 ## 資料與判讀限制
 
-- **區位推論（Ecological Inference）**：臺灣採無記名投票，沒有個人層級的選票紀錄；投開票所與村里加總呈現的是區域總得票率的淨差值，不能直接推論個別選民的分裂投票比例。
-- **議員提名不足效果**：縣市議員採複數選區單記非讓渡投票制（SNTV），政黨未提名或提名不足會自然拉低議員得票率，使分票差偏高；請留意地圖斜線與散佈圖虛線外框警示。
-- **村里界線年份差異**：村里多邊形底圖採 `taiwan-atlas@2021.9.20`（內政部 2021 界線），26 個 2021 獨有與 106 個 2026 新設村里詳見 [docs/data/villages_2021_vs_2026.md](docs/data/villages_2021_vs_2026.md)。
-- **中選會資料版本**：目前採用 2026-11-29 計票版 `all.zip` 並以中選會開票網頁為基準自動校對（修正臺北市中山區第 929 所 353 票誤植），待 2026-12-04 中選會正式公告當選名單後重抓複核。
+- **區位推論**：投票是秘密的，沒有個人層級的選票紀錄。投開票所與村里加總呈現的是區域總得票的差值，不能拿來推論個別選民分票的比例。
+- **議員提名不足**：縣市議員採複數選區單記非讓渡投票制（SNTV）。政黨在選區未提名或提名不足時，議員得票率會偏低、分票差會偏高；地圖斜線與散佈圖的虛線外框會標出這些選區。
+- **村里界線年份**：村里多邊形用內政部 2021 年界線（`taiwan-atlas@2021.9.20`，7,701 個村里）；與 2026 年中選會代碼對不上的村里列在 [docs/data/villages_2021_vs_2026.md](docs/data/villages_2021_vs_2026.md)。
+- **2026 年資料版本**：採用 2026-11-29 計票版 `all.zip`，並以中選會開票網頁為基準自動校對（修正臺北市中山區第 929 所 353 票的差異）。中選會 2026-12-04 公告當選人名單後會重新取得並複核。
 
-## 本機執行與開發
+## 資料與來源
+
+- **選舉**：中央選舉委員會。2014–2024 年取自選舉資料庫的 `votedata.zip`，2026 年取自 `vote.cec.gov.tw` 的 `all.zip` 與開票網頁。
+- **人口**：內政部戶政司，各鄉鎮市區年底人口。
+- **界線**：內政部國土測繪中心的縣市、鄉鎮市區與村里界線，由 [taiwan-atlas](https://github.com/dkaoster/taiwan-atlas) 封裝。
+- **地形與地表**：SRTM15+（Scripps Institution of Oceanography）、ESA WorldCover 2021、Natural Earth、OpenStreetMap 的河川與交通地標、交通部民用航空局與臺灣港務公司的統計。
+
+這個 repo 的 `web/data/` 含處理後的 JSON；原始下載檔不在 repo 裡，由 `pipeline/` 重新下載與重建。
+
+各來源的條款：
+
+- 中央選舉委員會、內政部、交通部民用航空局、臺灣港務公司：[政府資料開放授權條款－第 1 版](https://data.gov.tw/license)。
+- OpenStreetMap：[開放資料庫授權條款（ODbL）1.0](https://opendatacommons.org/licenses/odbl/1-0/)，© OpenStreetMap contributors。
+- ESA WorldCover：[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，© ESA WorldCover project 2021，含經 ESA WorldCover consortium 處理的修改版 Copernicus Sentinel 資料（2021）。
+- SRTM15+ 與 Natural Earth：來源標示為公眾領域；SRTM15+ 請引用 Tozer et al. 2019。
+
+完整清單與各來源的取得時間，見網站「資料年鑑 → 資料來源」，或 [`web/data/sources.json`](web/data/sources.json)。
+
+## 說明文件
+
+- [docs/METHODOLOGY.md](docs/METHODOLOGY.md)：兩層政黨歸屬與陣營共識本的方法
+- [docs/DECISIONS.md](docs/DECISIONS.md)：設計與資料處理的決策紀錄
+- [docs/PLAN.md](docs/PLAN.md)：現況與 `election.json` 格式
+- [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)：資料管線與前端之間的 JSON 規格（英文）
+- [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md)：上游 i-am-alvin/taiwanciv 的管線說明（英文）
+
+## 從原始碼建置
+
+需要 Python 3.11 以上與 [uv](https://docs.astral.sh/uv/)。
+
+啟動本機預覽伺服器，然後打開 `http://127.0.0.1:8765/`：
 
 ```bash
-# 啟動本機預覽伺服器（預設瀏覽 http://127.0.0.1:8765/）
 uv run python -m http.server 8765 --directory web
-
-# 重建地圖與選舉資料、執行資料契約檢查與單元測試
-uv run python -m pipeline build world cities states election villages infrastructure
-uv run python -m pipeline check
-uv run python -m unittest
 ```
 
-## 文件索引
+重建地圖與選舉資料，並跑資料檢查：
 
-- [docs/METHODOLOGY.md](docs/METHODOLOGY.md)：兩層政黨歸屬與陣營共識本方法論
-- [docs/PLAN.md](docs/PLAN.md)：現況、架構與待辦清單
-- [docs/DECISIONS.md](docs/DECISIONS.md)：專案完整決策紀錄
-- [docs/DATA_CONTRACTS.md](docs/DATA_CONTRACTS.md)：前端與資料管線的 JSON 規格契約
-- [docs/UPSTREAM_README.md](docs/UPSTREAM_README.md)：上游 `i-am-alvin/taiwanciv` 完整管線說明
+```bash
+uv run python -m pipeline build world cities states election villages infrastructure
+uv run python -m pipeline check
+```
 
-## 出品與支持
+每次推送到 `main`，GitHub Actions 會先檢查前端 JS 語法、`web/data` 的 JSON 與 `consensus/` 的 YAML，通過後佈署網站（[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)）。
 
-- 編年史記工作室 [ChronicleCore Studio](https://studio.chroniclecore.com) 出品，作者 Zaious。
-- 正式網站：[taiwanciv-party-vote.chroniclecore.com](https://taiwanciv-party-vote.chroniclecore.com/)
-- 本專案免費且開源（MIT 授權，[原始碼在 GitHub](https://github.com/Zaious/taiwanciv-party-vote)）。如果這張地圖對你有幫助，歡迎到 [Portaly](https://portaly.cc/chroniclecore) 支持作者；贊助不會解鎖任何功能。
-- 本專案為獨立作品，與中央選舉委員會、任何政黨或候選人皆無關聯，亦未獲得其認可或贊助。
+## 貢獻與尋求協助
 
-## 原作與署名
+- **發現資料錯誤或卡住了**：開一個 [Issue](https://github.com/Zaious/taiwanciv-party-vote/issues)（需要 GitHub 帳號），寫出縣市、年份與你看到的數字，最好附上中選會的對照來源。
+- **Pull Request**：歡迎修正程式與資料處理，做法與 PR 前要過的檢查見 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **陣營共識本的條目**：每一筆陣營歸屬都要附投票日以前的公開來源，以 PR 修改 `consensus/camps_{年份}.yaml`；合併門檻還沒訂。
 
-- 源自 Andrej Karpathy 的 [usaciv](https://karpathy.ai/usaciv/)（MIT 授權）。
-- 直接 fork 自 [i-am-alvin/taiwanciv](https://github.com/i-am-alvin/taiwanciv)（MIT 授權），保留其臺灣地形、美術與管線設計。
-- 參考資料與原作貼文留存見 [docs/references/](docs/references/)。
-- 本專案程式碼採 MIT 授權（見 [LICENSE](LICENSE)，保留上游版權聲明）；各類公開資料依原始發布機關授權條款使用（詳見網站內「資料年鑑 → 資料來源」）。
+**這是怎麼做的。** 這個專案做什麼、主張什麼由我決定，網站每次更新由我負責。在上游之上新增的程式與文件，大部分由 AI agent 撰寫。地圖上的票數由資料管線直接讀取中選會的檔案算出；2026 年資料另以中選會開票網頁自動校對。
+
+## 引用
+
+repo 根目錄有 [`CITATION.cff`](CITATION.cff)；GitHub 頁面右側的 **Cite this repository** 提供 APA 與 BibTeX 格式。引用選舉數字時，請一併引用中央選舉委員會的原始資料。
+
+## 致謝
+
+- [usaciv](https://karpathy.ai/usaciv/)：Andrej Karpathy 的美國版地圖，本專案的源頭（MIT 授權）。
+- [i-am-alvin/taiwanciv](https://github.com/i-am-alvin/taiwanciv)：臺灣版的地形、美術與資料管線，本專案從這裡 fork（MIT 授權）。
+- [chuanyuj/twciv](https://github.com/chuanyuj/twciv)：部分繁體中文用詞改編自這裡（MIT 授權）。
+
+## 資料、商標與聲明
+
+獨立專案，未獲中央選舉委員會、任何政黨或候選人贊助或背書。
+
+此處提及的商標、名稱與標誌屬各自權利人所有。政黨與候選人名稱出現在這裡，只為說明本專案所涉的對象。
+
+選舉資料取自中央選舉委員會的公開檔案，取得方式與條款見[資料與來源](#資料與來源)。本授權不涵蓋這些資料。
+
+## 贊助
+
+本專案免費：沒有廣告、沒有付費功能，也不需要帳號。如果它幫你省了時間，可以到 [Portaly](https://portaly.cc/chroniclecore) 支持我。贊助不會解鎖任何功能，每個人用到的功能都一樣。網站的「資料年鑑」與 **?** 說明視窗也連到同一個頁面。
+
+## 授權
+
+[MIT License](LICENSE)（`MIT`）。著作權人：Andrej Karpathy、Zaious（2026）。
+
+本授權涵蓋這個 repo 裡的程式碼與原創文字。選舉、人口、界線與地形等資料，以及政黨與候選人的名稱不在其中；各資料依[資料與來源](#資料與來源)所列的條款使用。
+
+---
+
+Made by [Zaious](https://zaious.dev/) at [ChronicleCore Studio](https://studio.chroniclecore.com) 編年史記工作室.
